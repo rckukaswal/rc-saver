@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "name": "RC Saver",
+  "version": "1.0.0",
+  "description": "Save videos and audio from supported sites using a secure local helper powered by yt-dlp, ffmpeg and Deno.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "rc-saver@rcsaver.local",
+      "strict_min_version": "121.0"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "activeTab",
+    "scripting",
+    "cookies",
+    "clipboardRead",
+    "downloads"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "scripts": [
+      "service-worker.js"
+    ]
+  },
+  "action": {
+    "default_title": "RC Saver (Alt+Shift+R)",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "commands": {
+    "toggle-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+R"
+      },
+      "description": "Toggle the RC Saver panel"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "content/panel.css",
+        "icons/rc-saver.svg",
+        "icons/icon-48.png"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';"
+  }
+}

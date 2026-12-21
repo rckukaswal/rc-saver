@@ -1,0 +1,61 @@
+{
+  "manifest_version": 3,
+  "name": "RC Saver",
+  "version": "1.0.0",
+  "description": "Save videos and audio from supported sites using a secure local helper powered by yt-dlp, ffmpeg and Deno.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlU92eJAGoz1/4OV76tT+3Fw+3aaJnUzr97k6TppjJO78hJw/yyCnuWWVxWXIW/yo8NGfROW9KfkLU+6NxuLrkrv/kBpVQUv3vH5A0wEdki6YmcTYUG07HS0biD06j9PCFA/XZyzIKXIRZDc3AaW1lnJA62tQFbS72d6P99bVNe6R3g5yvsHa8p1wdu5uXD2WyPyEAllEIPMxSUMS86Lax3QyCYI2d0vHzRR4r1RmlxTRF+E29ccwjJWvUi6Fk2zADznkioQtSzeb3Vt8fReXcprkGVtbpSn3ZlaMZEoQWKkETsxTJu2M3nb/iwhIyvnWxs5lRXuRp4zxIvwsA6bCrwIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "activeTab",
+    "scripting",
+    "cookies",
+    "clipboardRead",
+    "downloads"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "RC Saver (Alt+Shift+R)",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "commands": {
+    "toggle-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+R"
+      },
+      "description": "Toggle the RC Saver panel"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "content/panel.css",
+        "icons/rc-saver.svg",
+        "icons/icon-48.png"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';"
+  }
+}

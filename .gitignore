@@ -1,0 +1,17 @@
+# Build artifacts
+helper/rc-saver-helper
+helper/rc-saver-helper.exe
+helper/dist/
+installer/windows/Output/
+*.pem
+*.crx
+*.zip
+
+# Local dev / OS
+raw/
+.DS_Store
+Thumbs.db
+*.log
+__pycache__/
+*.pyc
+.dev-local/

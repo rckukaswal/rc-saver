@@ -1,0 +1,1947 @@
+(() => {
+  "use strict";
+
+  if (window.__RC_SAVER_LOADED__) return;
+  window.__RC_SAVER_LOADED__ = true;
+
+  const EXTENSION_ID = "rc-saver@rcsaver.local";
+  const APP_VERSION = "1.0.0";
+  const STANDALONE = Boolean(window.__RC_SAVER_STANDALONE__);
+
+  // Direct GitHub Releases download links (used by Install, Update helper, and Fresh install).
+  const RELEASES_BASE = "https://github.com/rckukaswal/rc-saver/releases/latest/download";
+  const INSTALLER_URLS = {
+    linux: `${RELEASES_BASE}/rc-saver-install.sh`,
+    windows: `${RELEASES_BASE}/rc-saver-setup.exe`,
+  };
+  const INSTALLER_FILES = {
+    linux: "rc-saver-install.sh",
+    windows: "rc-saver-setup.exe",
+  };
+  const INSTALLER_GUIDE = {
+    linux: "Run in terminal: sh ~/Downloads/rc-saver-install.sh",
+    windows: "Open rc-saver-setup.exe from Downloads (no admin rights required).",
+  };
+
+  const IS_WINDOWS = /win/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent);
+
+  const FORMAT_OPTIONS = {
+    video: [
+      { value: "mp4", label: "MP4" },
+      { value: "mkv", label: "MKV" },
+      { value: "webm", label: "WebM" },
+    ],
+    audio: [
+      { value: "mp3", label: "MP3" },
+      { value: "m4a", label: "M4A" },
+      { value: "opus", label: "Opus" },
+      { value: "wav", label: "WAV" },
+    ],
+  };
+
+  const QUALITY_OPTIONS = {
+    video: [
+      { value: "best", label: "Best available" },
+      { value: "2160p", label: "2160p (4K)" },
+      { value: "1080p", label: "1080p" },
+      { value: "720p", label: "720p" },
+      { value: "480p", label: "480p" },
+      { value: "360p", label: "360p" },
+    ],
+    audio: [
+      { value: "best", label: "Best available" },
+      { value: "320", label: "320 kbps" },
+      { value: "192", label: "192 kbps" },
+      { value: "128", label: "128 kbps" },
+    ],
+  };
+
+  const LOGIN_SITES = new Set(["Instagram", "LinkedIn", "X", "Facebook", "YouTube"]);
+  const SITE_ICONS = {
+    YouTube: ["i-yt", "c-yt"],
+    X: ["i-x", ""],
+    Instagram: ["i-ig", "c-ig"],
+    LinkedIn: ["i-in", "c-in"],
+    Facebook: ["i-fb", "c-fb"],
+    TikTok: ["i-tt", ""],
+    "WhatsApp Web": ["i-wa", "c-wa"],
+    "Direct video link": ["i-link", ""],
+    "Other site": ["i-globe", ""],
+  };
+
+  const HELP_SECTIONS = [
+    {
+      title: "1. What RC Saver is & how it works",
+      body: [
+        "RC Saver is a Firefox panel that saves videos and audio from supported sites directly to your computer using a small local helper program.",
+        "Because browser extensions cannot run yt-dlp or ffmpeg on their own, Firefox starts the RC Saver helper on demand over Native Messaging (stdin/stdout JSON). No background web server and no open network port are ever used.",
+        "Inside the helper, three checksum-verified tools do the work: yt-dlp downloads media, ffmpeg merges/converts/trims files, and Deno runs the JavaScript runtime that YouTube requires.",
+      ],
+    },
+    {
+      title: "2. Quick start (3 steps)",
+      list: [
+        "Open any video page (or copy a video link) and click the RC Saver toolbar icon, or press Alt+Shift+R.",
+        "Pick a Format (MP4, MKV, WebM, MP3, M4A, Opus, WAV), Quality, and Save to folder.",
+        "Click Download. Watch live speed, ETA, and stage progress — or press Cancel anytime. When finished, click Open folder.",
+      ],
+    },
+    {
+      title: "3. Supported sites & formats",
+      list: [
+        "Major platforms: YouTube (videos, Shorts, playlists), X (Twitter), Instagram, LinkedIn, Facebook, TikTok, WhatsApp Web status, and direct links (.mp4, .webm, .mkv, .mov, .m3u8, .mp3, .m4a).",
+        "1000+ additional sites through yt-dlp — click '1000+ sites' on the main screen to search common ones, or just paste any link to try it.",
+        "DRM-protected content (for example, Netflix, Prime Video, Disney+) cannot be downloaded.",
+      ],
+    },
+    {
+      title: "4. Trimming clips & preview sync",
+      list: [
+        "Click the scissors button on the player card to toggle Trim mode. Drag the start/end handles, use arrow keys (hold Shift for 1s steps), or type exact MM:SS.cs values and press Enter.",
+        "On sites like YouTube where embedded playback is restricted, click 'Sync from page' to copy the current playback timestamp from the video playing in the tab, or use 'Preview clip' to seek the page video.",
+        "Fast copy trimming is instant (cuts at nearest keyframe). Enable 'Accurate cut (re-encode)' for frame-precise start/end times.",
+      ],
+    },
+    {
+      title: "5. Playlists & batch downloads",
+      list: [
+        "When a YouTube playlist URL is detected, click the Playlist button in the player bar to switch between List and Thumbnail Grid views.",
+        "Select the videos you want (or use Select all) and click Download. Items download sequentially with per-video status so one failed video does not stop the rest.",
+      ],
+    },
+    {
+      title: "6. Login-only & private posts",
+      list: [
+        "For private or login-required posts on Instagram, LinkedIn, X, Facebook, or YouTube, check 'Use my browser login' before downloading.",
+        "Cookies are only read when you explicitly check that box. They are sent to your local helper for that single download, written to a restricted (0600) temp file, and deleted immediately when the command finishes.",
+        "This avoids Chrome's Windows cookie encryption issues that often break yt-dlp's built-in --cookies-from-browser flag.",
+      ],
+    },
+    {
+      title: "7. WhatsApp Web status videos",
+      list: [
+        "Open web.whatsapp.com and play the video status you want to save.",
+        "Open RC Saver and click 'Save status'. Because WhatsApp Web uses temporary browser blob: URLs, RC Saver reads the active status media right from the open tab and saves it using Firefox's download manager.",
+      ],
+    },
+    {
+      title: "8. Local video files (audio extract & clip trim)",
+      list: [
+        "Click 'Choose a video file' on the empty screen to pick a file using your OS native file picker.",
+        "Choose an audio format (MP3, M4A, Opus, WAV) to extract audio, or a video format (MP4, MKV, WebM) with Trim enabled to cut a clip offline via ffmpeg.",
+        "For security, the helper returns an opaque file_id instead of exposing raw filesystem paths to websites.",
+      ],
+    },
+    {
+      title: "9. Helper setup, updates & maintenance",
+      list: [
+        "On first connection, the helper downloads yt-dlp, ffmpeg, and Deno from official releases and verifies each SHA-256 checksum before installing.",
+        "Settings > Updates shows helper/tool versions, lets you update yt-dlp (with automatic backup + Roll back), and lets you toggle 'Update yt-dlp automatically'.",
+        "Helper updates are manual by design. Settings > Repair and uninstall lets you re-download/re-verify the tools, trigger a Fresh install, or cleanly uninstall the helper (optionally keeping settings and history).",
+        "On Windows, SmartScreen may show an 'unknown publisher' warning until the installer is code-signed. Choose 'More info' > 'Run anyway'.",
+      ],
+    },
+    {
+      title: "10. Security & privacy guarantees",
+      list: [
+        "Only the locked RC Saver Firefox ID (" + EXTENSION_ID + ") and Chrome ID are allowed to launch the helper. The helper rejects any mismatched or missing origin with BAD_ORIGIN.",
+        "Zero open ports — all communication uses Firefox Native Messaging stdin/stdout frames.",
+        "Strict command whitelist, fixed-field validation, no raw yt-dlp flags from the extension, no shell execution, '--ignore-config', '--' before every URL, and opaque folder_id / file_id references.",
+        "Support logs automatically strip URLs so your private links are not written to disk.",
+      ],
+    },
+    {
+      title: "11. Troubleshooting & fair use",
+      list: [
+        "Helper not found after installing? Refresh the tab once, or verify the Native Messaging host manifest exists in ~/.mozilla/native-messaging-hosts/ (Linux) or HKCU\\Software\\Mozilla\\NativeMessagingHosts\\ (Windows).",
+        "Download failed? Sites change frequently — open Settings > Updates, update yt-dlp, then retry. If a tool looks broken, run Repair tools.",
+        "Clipboard blocked? Paste directly with Ctrl+V into the URL box.",
+        "Fair use: Download only videos and audio you own or have permission to save, and respect each website's terms of service.",
+      ],
+    },
+  ];
+
+  // Runtime state
+  const state = {
+    open: STANDALONE,
+    helperStatus: "unknown", // unknown | not_found | wait | setup | update_needed | connected
+    helperInfo: { helperVersion: "1.0.0", protocolVersion: 1, os: IS_WINDOWS ? "windows" : "linux", arch: "" },
+    tools: [
+      { name: "yt-dlp", description: "Video downloader", installed: false, version: "", latest_version: "", update_available: false, can_rollback: false, percent: 0, state: "waiting" },
+      { name: "ffmpeg", description: "Merges, converts and trims", installed: false, version: "", latest_version: "", update_available: false, can_rollback: false, percent: 0, state: "waiting" },
+      { name: "deno", description: "JavaScript runtime for YouTube", installed: false, version: "", latest_version: "", update_available: false, can_rollback: false, percent: 0, state: "waiting" },
+    ],
+    autoUpdateYtdlp: true,
+    folders: [{ id: "downloads", label: IS_WINDOWS ? "Downloads\\" : "Downloads/" }],
+    defaultFolderId: "downloads",
+    theme: "", // "" system | light | dark
+    pos: "right", // left | right | popup
+    view: "main", // main | settings | history
+    settingsPage: null, // null | updates | appearance | maintenance | help | about
+    url: "",
+    src: "tab", // tab | paste | clip | file
+    mediaType: "empty", // empty | bad | video | list | wa | file
+    platform: "",
+    info: null,
+    localFile: null, // { file_id, name }
+    waBlob: null, // { url, type }
+    duration: 0,
+    cur: 0,
+    trimOpen: false,
+    trimStart: 0,
+    trimEnd: 0,
+    trimAccurate: false,
+    format: "mp4",
+    quality: "best",
+    subtitles: false,
+    thumbnail: false,
+    useCookies: false,
+    playlistOpen: false,
+    playlistView: "list",
+    playlistSelected: [],
+    activeJobId: null,
+    downloading: false,
+    progressPct: 0,
+    statusText: "Ready",
+    statusKind: "", // "" | err | ok
+    lastSavedFolderId: null,
+    showUpdateFix: false,
+    clipboardCandidate: "",
+    history: [],
+    pollTimer: null,
+    keepalivePort: null,
+    uninstallConfirmOpen: false,
+    keepSettingsOnUninstall: true,
+    installNote: "",
+    infoTimer: null,
+    moreOpen: false,
+    moreQuery: "",
+    updatingTool: null,
+    updateMsg: "",
+    updateMsgErr: false,
+    repairing: false,
+    setupRunning: false,
+    setupError: "",
+  };
+
+  function svgEl(symbolId, cls = "i") {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", cls);
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", `#${symbolId}`);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function el(tag, attrs = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+      else if (k === "style") node.setAttribute("style", v);
+      else node.setAttribute(k, v === true ? "" : String(v));
+    }
+    for (const ch of (Array.isArray(children) ? children : [children])) {
+      if (ch === undefined || ch === null || ch === false) continue;
+      node.appendChild(typeof ch === "string" ? document.createTextNode(ch) : ch);
+    }
+    return node;
+  }
+
+  const SYMBOLS_SVG = `<svg style="display:none" aria-hidden="true"><defs>
+    <symbol id="i-yt" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></symbol>
+    <symbol id="i-ig" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2.2c3.2 0 3.58.01 4.85.07 3.25.15 4.77 1.69 4.92 4.92.06 1.27.07 1.65.07 4.85 0 3.2-.01 3.58-.07 4.85-.15 3.23-1.66 4.77-4.92 4.92-1.27.06-1.64.07-4.85.07-3.2 0-3.58-.01-4.85-.07-3.26-.15-4.77-1.7-4.92-4.92-.06-1.27-.07-1.64-.07-4.85 0-3.2.01-3.58.07-4.85.15-3.23 1.66-4.77 4.92-4.92 1.27-.06 1.65-.07 4.85-.07M12 0C8.74 0 8.33.01 7.05.07 2.7.27.27 2.69.07 7.05.01 8.33 0 8.74 0 12s.01 3.67.07 4.95c.2 4.36 2.62 6.78 6.98 6.98C8.33 23.99 8.74 24 12 24s3.67-.01 4.95-.07c4.35-.2 6.78-2.62 6.98-6.98.06-1.28.07-1.69.07-4.95s-.01-3.67-.07-4.95c-.2-4.35-2.62-6.78-6.98-6.98C15.67.01 15.26 0 12 0zm0 5.84A6.16 6.16 0 1 0 18.16 12 6.16 6.16 0 0 0 12 5.84zM12 16a4 4 0 1 1 4-4 4 4 0 0 1-4 4zm6.4-11.85a1.44 1.44 0 1 0 1.44 1.44 1.44 1.44 0 0 0-1.44-1.44z"/></symbol>
+    <symbol id="i-in" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zm1.78 13.02H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></symbol>
+    <symbol id="i-fb" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M9.1 23.69v-7.98H6.63v-3.67H9.1v-1.58c0-4.09 1.85-5.98 5.86-5.98.4 0 .96.04 1.47.1v3.33h-1.39c-.71 0-1.26.1-1.68.31a1.7 1.7 0 0 0-.68.62c-.26.42-.37 1-.37 1.75v1.3h3.92l-.39 2.1-.29 1.56h-3.25v8.25C19.4 23.24 24 18.18 24 12.04 24 5.42 18.63 0 12 0S0 5.42 0 12.04c0 5.63 3.87 10.35 9.1 11.65z"/></symbol>
+    <symbol id="i-tt" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12.53.02h3.91c.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03a7.9 7.9 0 0 1-4.2-.97c-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94a6.9 6.9 0 0 1-5.91 3.21c-1.43.08-2.86-.31-4.08-1.03a6.9 6.9 0 0 1-3.65-5.71c-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72v4.44c-.99-.32-2.15-.23-3.02.37a3.2 3.2 0 0 0-1.36 1.75c-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></symbol>
+    <symbol id="i-wa" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.08-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.61l.45-.52c.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.21 3.07.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.69.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35M12.05 21.79a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37A9.86 9.86 0 0 1 2.17 11.9c0-5.45 4.44-9.88 9.89-9.88a9.83 9.83 0 0 1 6.99 2.9 9.83 9.83 0 0 1 2.89 6.99c0 5.45-4.44 9.88-9.89 9.88M20.46 3.49A11.82 11.82 0 0 0 12.05 0C5.5 0 .16 5.34.16 11.89c0 2.1.55 4.14 1.59 5.95L.06 24l6.31-1.65a11.88 11.88 0 0 0 5.68 1.45c6.55 0 11.89-5.34 11.89-11.89 0-3.18-1.24-6.17-3.48-8.41z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M9 15l6-6M11 6l.5-.5a5 5 0 0 1 7 7l-.5.5M13 18l-.4.5a5 5 0 0 1-7.1 0 5 5 0 0 1 0-7.1l.5-.4"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="2"/></symbol>
+    <symbol id="i-cx" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2zM12 11v6M9.5 13.5L12 11l2.5 2.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M5 12h14M5 12l6 6M5 12l6-6"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></symbol>
+    <symbol id="i-hist" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M5 6v.01M5 12v.01M5 18v.01"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3.8v16.4a1 1 0 0 0 1.5.9L21 12.9a1 1 0 0 0 0-1.7L7.5 2.9A1 1 0 0 0 6 3.8z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.6" height="16" rx="1.5" fill="currentColor" stroke="none"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pl" viewBox="0 0 24 24"><path d="M14 17H5M18 13H5M18 9H5M18 5H5M16 15l5 3-5 3z"/></symbol>
+    <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.6 8.6L20 18M8.6 15.4L20 6"/></symbol>
+    <symbol id="i-ref" viewBox="0 0 24 24"><path d="M20 11A8 8 0 0 0 5.5 7.5M4 5v4h4M4 13a8 8 0 0 0 14.5 3.5M20 19v-4h-4"/></symbol>
+    <symbol id="i-dl" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12"/></symbol>
+    <symbol id="i-set" viewBox="0 0 24 24"><path d="M10.3 4.3a1.7 1.7 0 0 1 3.4 0 1.7 1.7 0 0 0 2.6 1.1 1.7 1.7 0 0 1 2.4 2.4 1.7 1.7 0 0 0 1.1 2.6 1.7 1.7 0 0 1 0 3.4 1.7 1.7 0 0 0-1.1 2.6 1.7 1.7 0 0 1-2.4 2.4 1.7 1.7 0 0 0-2.6 1.1 1.7 1.7 0 0 1-3.4 0 1.7 1.7 0 0 0-2.6-1.1 1.7 1.7 0 0 1-2.4-2.4 1.7 1.7 0 0 0-1.1-2.6 1.7 1.7 0 0 1 0-3.4 1.7 1.7 0 0 0 1.1-2.6 1.7 1.7 0 0 1 2.4-2.4 1.7 1.7 0 0 0 2.6-1.1z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-pl-l" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-pl-r" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+    <symbol id="i-pop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/></symbol>
+    <symbol id="i-win" viewBox="0 0 24 24"><path d="M3 5.5l7-1v7H3zM11 4.3l10-1.5v8.7H11zM3 12.5h7v7l-7-1zM11 12.5h10v8.7l-10-1.5z"/></symbol>
+    <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16v.01"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/><path d="M3 3l18 18"/></symbol>
+    <symbol id="i-load" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 8.3-8 9-4.8-.7-8-4.5-8-9V6z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+    <symbol id="i-up2" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.7-2.5 2.2-2.5 4M12 16.5v.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="15.5" cy="10" r="1"/><path d="M14 16a2 2 0 0 1 2-2h1.5"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.8-.6-.6-2.8z"/></symbol>
+  </defs></svg>`;
+
+  // Mount Shadow DOM host
+  const host = document.createElement("div");
+  host.id = "rc-saver-host";
+  const shadow = host.attachShadow({ mode: "open" });
+
+  const linkCss = document.createElement("link");
+  linkCss.rel = "stylesheet";
+  linkCss.href = chrome.runtime.getURL("content/panel.css");
+  shadow.appendChild(linkCss);
+
+  const symWrap = document.createElement("div");
+  symWrap.innerHTML = SYMBOLS_SVG;
+  shadow.appendChild(symWrap.firstChild);
+
+  const backdrop = el("div", { id: "backdrop", onclick: () => setOpen(false) });
+  const panel = el("div", { id: "panel", class: STANDALONE ? "standalone" : state.pos, role: "dialog", "aria-label": "RC Saver" });
+  if (!state.open) panel.hidden = true;
+  shadow.appendChild(backdrop);
+  shadow.appendChild(panel);
+
+  if (STANDALONE) {
+    (document.getElementById("mount") || document.body).appendChild(host);
+  } else {
+    document.documentElement.appendChild(host);
+  }
+
+  // Helpers
+  function bgSend(msg) {
+    return new Promise((resolve) => {
+      chrome.runtime.sendMessage(msg, (resp) => {
+        if (chrome.runtime.lastError) {
+          resolve({ ok: false, error: { code: "DISCONNECTED", message: chrome.runtime.lastError.message } });
+          return;
+        }
+        resolve(resp || { ok: false, error: { code: "EMPTY", message: "No response" } });
+      });
+    });
+  }
+
+  function helperCmd(cmd, args = {}, extra = {}) {
+    return bgSend({ type: "RC_HELPER_CMD", cmd, args, ...extra });
+  }
+
+  function applyTheme(t) {
+    state.theme = t;
+    if (t === "light" || t === "dark") host.setAttribute("data-theme", t);
+    else host.removeAttribute("data-theme");
+    if (STANDALONE) {
+      document.body.classList.toggle("rc-standalone-dark", t === "dark");
+      document.body.classList.toggle("rc-standalone-light", t === "light");
+    }
+  }
+
+  function savePref(values) {
+    return bgSend({ type: "RC_STORAGE_SET", values });
+  }
+
+  function fmtMMSS(sec) {
+    const s = Math.max(0, Math.round(sec || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  function fmtPrecise(sec) {
+    const t = Math.round(Math.max(0, sec || 0) * 100);
+    const cs = t % 100;
+    const x = Math.floor(t / 100);
+    const sc = x % 60;
+    const m = Math.floor(x / 60);
+    return `${String(m).padStart(2, "0")}:${String(sc).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+  }
+
+  function parseTime(v) {
+    const s = String(v).trim().replace(/,/g, ".");
+    if (!/^\d+(:\d+){0,2}(\.\d*)?$/.test(s)) return NaN;
+    const parts = s.split(":");
+    let total = 0;
+    for (const p of parts) total = total * 60 + parseFloat(p);
+    return total;
+  }
+
+  function classifyUrl(raw) {
+    const u = (raw || "").trim();
+    if (!u) return { type: "empty", platform: "" };
+    if (!/^https?:\/\/\S+$/i.test(u)) return { type: "bad", platform: "" };
+    if (/youtube\.com|youtu\.be/i.test(u)) {
+      const hasList = /[?&]list=/i.test(u);
+      const hasVid = /[?&]v=|youtu\.be\/|\/shorts\//i.test(u);
+      if (!hasList && !hasVid) return { type: "bad", platform: "" };
+      return { type: hasList ? "list" : "video", platform: "YouTube" };
+    }
+    if (/web\.whatsapp\.com/i.test(u)) return { type: "wa", platform: "WhatsApp Web" };
+    if (/(^|\/\/|\.)(x|twitter)\.com/i.test(u)) return { type: "video", platform: "X" };
+    if (/instagram\.com/i.test(u)) return { type: "video", platform: "Instagram" };
+    if (/linkedin\.com/i.test(u)) return { type: "video", platform: "LinkedIn" };
+    if (/facebook\.com|fb\.watch/i.test(u)) return { type: "video", platform: "Facebook" };
+    if (/tiktok\.com/i.test(u)) return { type: "video", platform: "TikTok" };
+    if (/\.(mp4|webm|mkv|mov|m3u8|mp3|m4a)(\?|$)/i.test(u)) return { type: "video", platform: "Direct video link" };
+    return { type: "video", platform: "Other site" };
+  }
+
+  function findPageVideo() {
+    if (STANDALONE) return null;
+    const vids = Array.from(document.querySelectorAll("video")).filter((v) => v.readyState >= 1 || v.currentSrc);
+    vids.sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight));
+    return vids[0] || null;
+  }
+
+  function detectWhatsAppStatus() {
+    if (STANDALONE || !/web\.whatsapp\.com/i.test(location.href)) return null;
+    const v = Array.from(document.querySelectorAll("video")).find((x) => x.src && x.src.startsWith("blob:") && x.clientWidth > 120);
+    if (v) return { url: v.src, ext: "mp4", duration: v.duration || 0 };
+    return null;
+  }
+
+  function kindOfFormat(fmt) {
+    return ["mp3", "m4a", "opus", "wav"].includes(fmt) ? "audio" : "video";
+  }
+
+  function stopPolling() {
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    state.pollTimer = setInterval(async () => {
+      if (!state.open || (state.helperStatus !== "not_found" && state.helperStatus !== "wait")) {
+        stopPolling();
+        return;
+      }
+      const res = await bgSend({ type: "RC_PROBE" });
+      if (res.ok && res.state && res.state.status !== "not_found") {
+        stopPolling();
+        applyHelperState(res.state);
+      }
+    }, 2000);
+  }
+
+  function ensureKeepalive(on) {
+    if (on && !state.keepalivePort) {
+      try {
+        state.keepalivePort = chrome.runtime.connect({ name: "rc-keepalive" });
+      } catch {}
+    } else if (!on && state.keepalivePort) {
+      try {
+        state.keepalivePort.disconnect();
+      } catch {}
+      state.keepalivePort = null;
+    }
+  }
+
+  async function refreshFolders() {
+    const r = await helperCmd("list_folders");
+    if (r.ok && r.data && Array.isArray(r.data.folders)) {
+      state.folders = r.data.folders;
+      if (r.data.default_folder_id) state.defaultFolderId = r.data.default_folder_id;
+    }
+  }
+
+  async function refreshTools(checkRemote = false) {
+    const r = await helperCmd("tools_status", { check_remote: checkRemote });
+    if (r.ok && r.data && Array.isArray(r.data.tools)) {
+      state.tools = r.data.tools.map((t) => ({
+        ...t,
+        percent: t.installed || t.system_fallback ? 100 : 0,
+        state: t.installed || t.system_fallback ? "done" : "waiting",
+      }));
+      if (typeof r.data.auto_update_ytdlp === "boolean") state.autoUpdateYtdlp = r.data.auto_update_ytdlp;
+      render();
+    }
+  }
+
+  async function runSetupTools(force = false) {
+    if (state.setupRunning) return;
+    state.setupRunning = true;
+    state.setupError = "";
+    state.helperStatus = "setup";
+    state.tools = state.tools.map((t) => ({ ...t, percent: force ? 0 : t.percent, state: force ? "waiting" : t.state }));
+    render();
+    ensureKeepalive(true);
+    const r = await helperCmd(force ? "repair_tools" : "setup_tools");
+    ensureKeepalive(false);
+    state.setupRunning = false;
+    if (r.ok) {
+      state.helperStatus = "connected";
+      await refreshFolders();
+      await refreshTools(false);
+      if (state.url && (state.mediaType === "video" || state.mediaType === "list")) scheduleFetchInfo();
+    } else {
+      state.setupError = (r.error && r.error.message) || "Tool setup failed. Check your connection and try again.";
+    }
+    render();
+  }
+
+  function applyHelperState(hs) {
+    if (!hs) return;
+    state.helperInfo = {
+      helperVersion: hs.helperVersion || state.helperInfo.helperVersion,
+      protocolVersion: hs.protocolVersion || 1,
+      os: hs.os || state.helperInfo.os,
+      arch: hs.arch || "",
+    };
+    if (typeof hs.autoUpdateYtdlp === "boolean") state.autoUpdateYtdlp = hs.autoUpdateYtdlp;
+
+    if (hs.status === "not_found") {
+      if (state.helperStatus !== "wait") state.helperStatus = "not_found";
+      if (state.open) startPolling();
+    } else if (hs.status === "update_needed") {
+      state.helperStatus = "update_needed";
+      stopPolling();
+    } else if (hs.status === "setup") {
+      state.helperStatus = "setup";
+      stopPolling();
+      if (!state.setupRunning) runSetupTools(false);
+    } else if (hs.status === "connected") {
+      state.helperStatus = "connected";
+      stopPolling();
+      refreshFolders().then(render);
+      refreshTools(true);
+      if (state.url && (state.mediaType === "video" || state.mediaType === "list") && !state.info) {
+        scheduleFetchInfo();
+      }
+    }
+    render();
+  }
+
+  function applyUrl(raw, src = "paste", preserveFocus = false) {
+    const prevSel = preserveFocus ? (shadow.getElementById("rc-url")?.selectionStart ?? raw.length) : null;
+    state.url = raw;
+    state.src = src;
+    state.localFile = null;
+    state.waBlob = null;
+    state.info = null;
+    state.playlistOpen = false;
+    state.playlistSelected = [];
+    state.trimOpen = false;
+    state.showUpdateFix = false;
+    state.statusText = "Ready";
+    state.statusKind = "";
+    state.progressPct = 0;
+
+    const c = classifyUrl(raw);
+    state.mediaType = c.type;
+    state.platform = c.platform;
+
+    if (c.type === "wa") {
+      state.waBlob = detectWhatsAppStatus();
+      state.duration = state.waBlob && state.waBlob.duration ? state.waBlob.duration : 0;
+    } else {
+      const pv = findPageVideo();
+      state.duration = pv && isFinite(pv.duration) && pv.duration > 0 ? pv.duration : 0;
+      state.trimStart = 0;
+      state.trimEnd = state.duration;
+    }
+
+    if ((c.type === "video" || c.type === "list") && state.helperStatus === "connected") {
+      scheduleFetchInfo();
+    }
+    render();
+    if (preserveFocus) {
+      const inp = shadow.getElementById("rc-url");
+      if (inp) {
+        inp.focus();
+        try { inp.setSelectionRange(prevSel, prevSel); } catch {}
+      }
+    }
+  }
+
+  function scheduleFetchInfo() {
+    if (state.infoTimer) clearTimeout(state.infoTimer);
+    if (!state.url || state.helperStatus !== "connected") return;
+    if (state.mediaType !== "video" && state.mediaType !== "list") return;
+    const targetUrl = state.url;
+    state.infoTimer = setTimeout(async () => {
+      state.statusText = "Reading video details...";
+      state.statusKind = "";
+      renderStatusOnly();
+      const res = await helperCmd("info", { url: targetUrl }, { withCookies: state.useCookies });
+      if (state.url !== targetUrl) return;
+      if (res.ok && res.data) {
+        state.info = res.data;
+        if (res.data.duration > 0) {
+          state.duration = res.data.duration;
+          if (!state.trimOpen) {
+            state.trimStart = 0;
+            state.trimEnd = state.duration;
+          }
+        }
+        if (res.data.is_playlist && Array.isArray(res.data.entries) && res.data.entries.length > 0) {
+          state.mediaType = "list";
+          state.playlistSelected = res.data.entries.map(() => true);
+        }
+        state.statusText = "Ready";
+      } else {
+        state.statusText = (res.error && res.error.message) || "Could not read details — you can still try downloading.";
+        state.statusKind = "";
+      }
+      render();
+    }, 350);
+  }
+
+  async function checkClipboard() {
+    if (state.url || state.mediaType !== "empty") return;
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      const c = classifyUrl(text);
+      if (c.type === "video" || c.type === "list") {
+        state.clipboardCandidate = text;
+        render();
+      }
+    } catch {
+      // Clipboard blocked on this page; stay quiet.
+    }
+  }
+
+  async function startDownload() {
+    if (state.downloading) return;
+
+    // Special path: WhatsApp Web blob status capture inside tab context
+    if (state.mediaType === "wa") {
+      const blob = detectWhatsAppStatus() || state.waBlob;
+      if (!blob || !blob.url) {
+        state.statusText = "Open a video status on WhatsApp Web first, then click Save status.";
+        state.statusKind = "err";
+        render();
+        return;
+      }
+      try {
+        state.statusText = "Saving WhatsApp status...";
+        render();
+        const resp = await fetch(blob.url);
+        const data = await resp.blob();
+        const dlUrl = URL.createObjectURL(data);
+        const a = document.createElement("a");
+        a.href = dlUrl;
+        a.download = `whatsapp-status-${Date.now()}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 10000);
+        state.statusText = "Status saved via browser downloads.";
+        state.statusKind = "ok";
+        state.progressPct = 100;
+        await bgSend({
+          type: "RC_HISTORY_ADD",
+          entry: { title: "WhatsApp Web status", url: location.href, format: "mp4", quality: "best", file: a.download, status: "done" },
+        });
+        render();
+      } catch {
+        state.statusText = "Could not read status video. Make sure the status is actively playing.";
+        state.statusKind = "err";
+        render();
+      }
+      return;
+    }
+
+    // Playlist batch sequential download
+    if (state.playlistOpen && state.info && Array.isArray(state.info.entries)) {
+      const chosen = state.info.entries.filter((_, idx) => state.playlistSelected[idx]);
+      if (chosen.length === 0) {
+        state.statusText = "Select at least one video from the playlist.";
+        state.statusKind = "err";
+        render();
+        return;
+      }
+      await runSequentialPlaylist(chosen);
+      return;
+    }
+
+    // Single download or local file
+    await runSingleDownload({
+      url: state.localFile ? undefined : state.url,
+      file_id: state.localFile ? state.localFile.file_id : undefined,
+      title: (state.localFile && state.localFile.name) || (state.info && state.info.title) || state.platform || "Video",
+    });
+  }
+
+  async function runSequentialPlaylist(entries) {
+    state.downloading = true;
+    state.showUpdateFix = false;
+    state.statusKind = "";
+    ensureKeepalive(true);
+
+    let done = 0;
+    let failed = 0;
+    for (let i = 0; i < entries.length; i++) {
+      if (!state.downloading) break; // user hit Cancel
+      const entry = entries[i];
+      const itemUrl = entry.url && /^https?:\/\//i.test(entry.url)
+        ? entry.url
+        : (entry.id ? `https://www.youtube.com/watch?v=${entry.id}` : state.url);
+      state.statusText = `Queue ${i + 1}/${entries.length}: ${entry.title}`;
+      state.progressPct = 0;
+      renderStatusOnly();
+      const ok = await runSingleDownload({ url: itemUrl, title: entry.title, keepQueueFlag: true });
+      if (ok) done += 1;
+      else failed += 1;
+    }
+
+    state.downloading = false;
+    state.activeJobId = null;
+    ensureKeepalive(false);
+    state.statusText = failed > 0
+      ? `Playlist finished: ${done} saved, ${failed} failed.`
+      : `Playlist complete: ${done} saved.`;
+    state.statusKind = failed > 0 ? "err" : "ok";
+    state.progressPct = 100;
+    render();
+  }
+
+  async function runSingleDownload({ url, file_id, title, keepQueueFlag = false }) {
+    const reqId = `job_${Date.now()}_${Math.floor(Math.random() * 1e4)}`;
+    state.activeJobId = reqId;
+    if (!keepQueueFlag) {
+      state.downloading = true;
+      state.showUpdateFix = false;
+      state.statusText = "Starting...";
+      state.statusKind = "";
+      state.progressPct = 0;
+      ensureKeepalive(true);
+      render();
+    }
+
+    const args = {
+      format: state.format,
+      quality: state.quality,
+      folder_id: state.defaultFolderId,
+      subtitles: state.subtitles,
+      thumbnail: state.thumbnail,
+    };
+    if (file_id) args.file_id = file_id;
+    else args.url = url;
+
+    if (state.trimOpen && state.trimEnd > state.trimStart) {
+      args.trim = {
+        start: Number(state.trimStart.toFixed(2)),
+        end: Number(state.trimEnd.toFixed(2)),
+        accurate: Boolean(state.trimAccurate),
+      };
+    }
+
+    const res = await helperCmd("download", args, {
+      requestId: reqId,
+      withCookies: !file_id && state.useCookies,
+    });
+
+    if (!keepQueueFlag) {
+      state.downloading = false;
+      state.activeJobId = null;
+      ensureKeepalive(false);
+    }
+
+    if (res.ok) {
+      state.progressPct = 100;
+      state.lastSavedFolderId = (res.data && res.data.folder_id) || state.defaultFolderId;
+      state.statusText = `Done. Saved ${(res.data && res.data.file) || "file"}.`;
+      state.statusKind = "ok";
+      await bgSend({
+        type: "RC_HISTORY_ADD",
+        entry: {
+          title,
+          url: url || "",
+          format: state.format.toUpperCase(),
+          quality: state.quality,
+          file: (res.data && res.data.file) || "",
+          folder_id: state.lastSavedFolderId,
+          folder_label: (res.data && res.data.folder_label) || "",
+          status: "done",
+        },
+      });
+      if (!keepQueueFlag) render();
+      return true;
+    }
+
+    const errCode = res.error && res.error.code;
+    const errMsg = (res.error && res.error.message) || "Unexpected error";
+    state.statusKind = "err";
+    if (errCode === "CANCELLED") {
+      state.statusText = "Download cancelled.";
+      state.showUpdateFix = false;
+    } else {
+      state.statusText = `Download failed: ${errMsg}`;
+      state.showUpdateFix = !file_id;
+    }
+    await bgSend({
+      type: "RC_HISTORY_ADD",
+      entry: {
+        title,
+        url: url || "",
+        format: state.format.toUpperCase(),
+        quality: state.quality,
+        status: errCode === "CANCELLED" ? "cancelled" : "failed",
+        error: errMsg,
+      },
+    });
+    if (!keepQueueFlag) render();
+    return false;
+  }
+
+  async function cancelDownload() {
+    const jid = state.activeJobId;
+    state.downloading = false;
+    if (jid) {
+      await helperCmd("cancel", { job_id: jid });
+    }
+    state.statusText = "Cancelling...";
+    renderStatusOnly();
+  }
+
+  function renderStatusOnly() {
+    const st = shadow.getElementById("st");
+    const bar = shadow.getElementById("bar");
+    const pw = shadow.getElementById("progWrap");
+    if (st) {
+      st.textContent = state.statusText;
+      st.className = state.statusKind;
+    }
+    if (bar) bar.style.width = `${Math.max(0, Math.min(100, state.progressPct))}%`;
+    if (pw) pw.setAttribute("aria-valuenow", String(Math.round(state.progressPct)));
+  }
+
+  function pillMeta() {
+    switch (state.helperStatus) {
+      case "connected": return ["ok", "Helper connected"];
+      case "not_found": return ["bad", "Helper not found"];
+      case "wait": return ["warn", "Waiting for install"];
+      case "setup": return ["warn", "Setting up"];
+      case "update_needed": return ["warn", "Helper update needed"];
+      default: return ["warn", "Checking helper..."];
+    }
+  }
+
+  function renderHeader() {
+    const [pCls, pText] = pillMeta();
+    const setDis = state.helperStatus === "not_found" || state.helperStatus === "wait" || state.helperStatus === "setup";
+    const logo = el("img", { src: chrome.runtime.getURL("icons/icon-48.png"), alt: "RC Saver", class: "logo" });
+    return el("div", { class: "hd" }, [
+      el("div", { class: "brand" }, [logo, "RC Saver"]),
+      el("div", { class: "row" }, [
+        el("span", { class: `pill ${pCls}`, text: pText, role: "status", "aria-live": "polite" }),
+        el("button", {
+          class: `ic ${state.view === "history" ? "on" : ""}`,
+          "aria-label": "Download history",
+          title: "Download history",
+          onclick: async () => {
+            state.view = state.view === "history" ? "main" : "history";
+            if (state.view === "history") {
+              const h = await bgSend({ type: "RC_HISTORY_GET" });
+              state.history = h.ok ? h.items : [];
+            }
+            render();
+          },
+        }, svgEl("i-hist")),
+        el("button", {
+          class: `ic ${state.view === "settings" ? "on" : ""}`,
+          "aria-label": "Settings",
+          title: "Settings",
+          "aria-disabled": setDis ? "true" : undefined,
+          disabled: setDis,
+          onclick: () => {
+            state.view = state.view === "settings" ? "main" : "settings";
+            state.settingsPage = null;
+            if (state.view === "settings") refreshTools(false);
+            render();
+          },
+        }, svgEl("i-set")),
+        !STANDALONE ? el("button", {
+          class: "ic",
+          "aria-label": "Close RC Saver",
+          title: "Close (Alt+Shift+R)",
+          onclick: () => setOpen(false),
+        }, svgEl("i-cx")) : null,
+      ]),
+    ]);
+  }
+
+  function triggerInstallerDownload(osKey) {
+    const key = osKey === "windows" ? "windows" : "linux";
+    state.installNote = INSTALLER_GUIDE[key];
+    state.lastDownloadOs = key;
+    state.helperStatus = "wait";
+    bgSend({
+      type: "RC_DOWNLOAD_URL",
+      url: INSTALLER_URLS[key],
+      filename: INSTALLER_FILES[key],
+    });
+    startPolling();
+    render();
+  }
+
+  function renderNotFound() {
+    const primaryOs = IS_WINDOWS ? "windows" : "linux";
+    const altOs = IS_WINDOWS ? "linux" : "windows";
+    const primaryBtn = el("button", {
+      class: "pri",
+      onclick: () => triggerInstallerDownload(primaryOs),
+    }, [svgEl(IS_WINDOWS ? "i-win" : "i-term"), IS_WINDOWS ? "Install helper (Windows)" : "Install helper (Linux .sh)"]);
+
+    const altBtn = el("button", {
+      class: "link",
+      onclick: () => triggerInstallerDownload(altOs),
+    }, IS_WINDOWS ? "Download the Linux installer (.sh)" : "Download the Windows installer (.exe)");
+
+    return el("div", { class: "hv" }, [
+      el("div", { class: "big bad" }, svgEl("i-plug", "i lg")),
+      el("h3", { text: "Helper not found" }),
+      el("p", { text: "RC Saver needs a small local helper app to download videos. It connects automatically once installed." }),
+      primaryBtn,
+      el("p", { style: "margin:8px 0 0" }, altBtn),
+      el("ol", { class: "steps" }, [
+        el("li", {}, IS_WINDOWS ? "Download rc-saver-setup.exe (starts automatically)." : "Download rc-saver-install.sh (starts automatically)."),
+        el("li", {}, IS_WINDOWS ? "Open it once. No admin rights required." : "Run in terminal: sh ~/Downloads/rc-saver-install.sh"),
+        el("li", {}, "This panel connects automatically within 2 seconds."),
+      ]),
+      IS_WINDOWS ? el("div", { class: "callout" }, [
+        svgEl("i-shield", "i s"),
+        el("span", {}, [
+          "Windows may show an \"unknown publisher\" warning until the installer is code-signed. Choose ",
+          el("b", { text: "More info" }),
+          ", then ",
+          el("b", { text: "Run anyway" }),
+          ".",
+        ]),
+      ]) : el("div", { class: "callout" }, [
+        svgEl("i-shield", "i s"),
+        el("span", { text: "Locked to extension ID " + EXTENSION_ID + ". SHA-256 verified download, no open network port." }),
+      ]),
+    ]);
+  }
+
+  function renderWaiting() {
+    return el("div", { class: "hv" }, [
+      el("div", { class: "big warn" }, svgEl("i-load", "i lg spin")),
+      el("h3", { text: "Waiting for install" }),
+      el("p", { text: "Open the downloaded file to finish setup. This panel checks automatically every 2 seconds." }),
+      state.installNote ? el("p", {}, el("span", { class: "code-pill", text: state.installNote })) : null,
+      el("div", { class: "row", style: "justify-content:center;margin-top:8px" }, [
+        el("button", {
+          onclick: async () => {
+            const res = await bgSend({ type: "RC_PROBE" });
+            if (res.ok) applyHelperState(res.state);
+          },
+        }, [svgEl("i-ref", "i s"), "Check again"]),
+        el("button", {
+          onclick: () => triggerInstallerDownload(state.lastDownloadOs || (IS_WINDOWS ? "windows" : "linux")),
+        }, [svgEl("i-dl", "i s"), "Download again"]),
+      ]),
+      el("p", { style: "margin:8px 0 0" }, el("button", {
+        class: "link",
+        onclick: () => { state.helperStatus = "not_found"; render(); },
+      }, "Back")),
+      el("div", { class: "callout" }, [
+        svgEl("i-alert", "i s"),
+        el("span", { text: "Still not connecting after install? Refresh this page once." }),
+      ]),
+    ]);
+  }
+
+  function renderSetup() {
+    const doneCount = state.tools.filter((t) => t.state === "done").length;
+    const rows = state.tools.map((t) => {
+      let right;
+      if (t.state === "done") {
+        right = el("span", { class: "good" }, [svgEl("i-check", "i s"), "Done"]);
+      } else if (t.state === "verifying") {
+        right = el("span", { class: "warn-tx", text: "Verifying..." });
+      } else if (t.state === "failed") {
+        right = el("span", { class: "warn-tx", style: "color:var(--dng)", text: "Failed" });
+      } else if (t.state === "downloading" || t.percent > 0) {
+        right = el("div", {}, [
+          el("span", { text: `Downloading ${t.percent}%` }),
+          el("div", { class: "bar" }, el("div", { style: `width:${t.percent}%` })),
+        ]);
+      } else {
+        right = el("span", { style: "color:var(--tx2)", text: "Waiting" });
+      }
+      return el("div", { class: "tool-row" }, [
+        el("div", {}, [el("b", { text: t.name }), el("small", { text: t.description })]),
+        right,
+      ]);
+    });
+
+    return el("div", { class: "hv", style: "text-align:left" }, [
+      el("div", { style: "text-align:center" }, [
+        el("div", { class: "big warn" }, svgEl("i-load", "i lg spin")),
+        el("h3", { text: "Setting up tools" }),
+        el("p", { text: `Step ${Math.min(3, doneCount + 1)} of 3. Verifying checksums. Downloads unlock when setup finishes.` }),
+      ]),
+      el("div", { class: "card" }, rows),
+      state.setupError ? el("div", { id: "errbox" }, [
+        el("span", { text: state.setupError }),
+        el("button", { class: "sm pri", onclick: () => runSetupTools(false) }, "Retry"),
+      ]) : null,
+      el("div", { class: "callout" }, [
+        svgEl("i-shield", "i s"),
+        el("span", { text: "Each tool is SHA-256 verified against the official publisher checksum file before use. Failed checks delete the file." }),
+      ]),
+    ]);
+  }
+
+  function renderUpdateNeeded() {
+    return el("div", { class: "hv" }, [
+      el("div", { class: "big warn" }, svgEl("i-up2", "i lg")),
+      el("h3", { text: "Helper update needed" }),
+      el("p", { text: `This version of RC Saver requires protocol v1. Your helper reported v${state.helperInfo.protocolVersion}.` }),
+      el("button", {
+        class: "pri",
+        onclick: () => triggerInstallerDownload(IS_WINDOWS ? "windows" : "linux"),
+      }, [svgEl("i-dl", "i s"), "Download new helper"]),
+      el("div", { class: "callout" }, [
+        svgEl("i-alert", "i s"),
+        el("span", { text: "Run the new installer once. Your settings and downloaded tools are kept." }),
+      ]),
+    ]);
+  }
+
+  function renderSupportedSites() {
+    const moreSites = [
+      ["Video", ["Vimeo", "Dailymotion", "Rumble", "Bilibili"]],
+      ["Social", ["Reddit", "Pinterest", "Snapchat", "Threads"]],
+      ["Live & gaming", ["Twitch", "Kick"]],
+      ["Audio", ["SoundCloud", "Bandcamp", "Mixcloud"]],
+    ];
+    const q = state.moreQuery.trim().toLowerCase();
+    let anyMatch = false;
+    const sections = moreSites.map(([group, names]) => {
+      const hits = names.filter((n) => !q || n.toLowerCase().includes(q));
+      if (hits.length === 0) return null;
+      anyMatch = true;
+      return el("section", {}, [el("b", { text: group }), ...hits.map((n) => el("span", { text: n }))]);
+    }).filter(Boolean);
+
+    return el("div", {}, [
+      el("p", { class: "lead", text: "Open a video page, copy a link, or paste one above. RC Saver detects it automatically." }),
+      el("p", { class: "sh", text: "Supported" }),
+      el("div", { class: "sup" }, [
+        el("div", {}, [svgEl("i-yt", "i c-yt"), "YouTube"]),
+        el("div", {}, [svgEl("i-x", "i"), "X"]),
+        el("div", {}, [svgEl("i-ig", "i c-ig"), "Instagram"]),
+        el("div", {}, [svgEl("i-in", "i c-in"), "LinkedIn"]),
+        el("div", {}, [svgEl("i-fb", "i c-fb"), "Facebook"]),
+        el("div", {}, [svgEl("i-tt", "i"), "TikTok"]),
+        el("div", {}, [svgEl("i-wa", "i c-wa"), "WhatsApp Web status"]),
+        el("div", {}, [svgEl("i-link", "i"), "Direct video link"]),
+        el("button", {
+          type: "button",
+          id: "moreB",
+          "aria-expanded": state.moreOpen ? "true" : "false",
+          onclick: () => { state.moreOpen = !state.moreOpen; render(); },
+        }, [svgEl("i-globe", "i"), "1000+ sites ›"]),
+      ]),
+      state.moreOpen ? el("div", { id: "more" }, [
+        el("input", {
+          type: "search",
+          placeholder: "Search sites",
+          "aria-label": "Search sites",
+          value: state.moreQuery,
+          oninput: (e) => {
+            state.moreQuery = e.target.value;
+            render();
+            const inp = shadow.querySelector("#more input[type=search]");
+            if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+          },
+        }),
+        ...sections,
+        !anyMatch ? el("p", { text: "Not in this short list? Paste the link above and try it." }) : null,
+        el("a", { href: "https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md", target: "_blank", rel: "noopener noreferrer", text: "See the full yt-dlp site list →" }),
+      ]) : null,
+      el("div", { class: "or", text: "or" }),
+      el("button", {
+        class: "drop",
+        onclick: async () => {
+          const r = await helperCmd("choose_file");
+          if (r.ok && r.data && r.data.file_id) {
+            state.localFile = r.data;
+            state.mediaType = "file";
+            state.url = "";
+            state.src = "file";
+            state.platform = "Local file";
+            state.format = "mp3";
+            state.quality = "best";
+            state.duration = 0;
+            state.trimOpen = false;
+            state.statusText = "Ready to extract audio or trim.";
+            state.statusKind = "";
+            render();
+          } else if (r.error && r.error.code !== "CANCELLED") {
+            state.statusText = r.error.message || "Could not open file picker.";
+            state.statusKind = "err";
+            render();
+          }
+        },
+      }, [
+        svgEl("i-up", "i"),
+        el("span", {}, [
+          "Choose a video file",
+          el("small", { text: "Extract audio or trim a file on your computer" }),
+        ]),
+      ]),
+    ]);
+  }
+
+  function renderPlaylistCard() {
+    const entries = (state.info && state.info.entries) || [];
+    const selectedCount = state.playlistSelected.filter(Boolean).length;
+    const allSelected = entries.length > 0 && selectedCount === entries.length;
+
+    const listEl = el("div", { id: "pitems", class: state.playlistView === "grid" ? "g" : "" },
+      entries.map((item, i) => {
+        const checked = Boolean(state.playlistSelected[i]);
+        const onToggle = (e) => {
+          state.playlistSelected[i] = e.target.checked;
+          render();
+        };
+        if (state.playlistView === "grid") {
+          return el("label", { class: `gi ${checked ? "s" : ""}` }, [
+            el("div", { class: "thwrap" }, [
+              el("input", { type: "checkbox", checked, onchange: onToggle }),
+              item.thumbnail ? el("img", { src: item.thumbnail, alt: "" }) : null,
+              item.duration ? el("em", { text: fmtMMSS(item.duration) }) : null,
+            ]),
+            el("span", { class: "gname", text: item.title }),
+          ]);
+        }
+        return el("label", { class: "li" }, [
+          el("input", { type: "checkbox", checked, onchange: onToggle }),
+          item.thumbnail ? el("img", { class: "th", src: item.thumbnail, alt: "" }) : el("span", { class: "th" }),
+          el("span", { class: "tname", text: item.title }),
+          el("span", { style: "color:var(--tx2);font-size:11.5px", text: item.duration ? fmtMMSS(item.duration) : "" }),
+        ]);
+      })
+    );
+
+    return el("div", { class: "box" }, [
+      el("div", { class: "ph" }, [
+        el("div", { class: "row", style: "min-width:0" }, [
+          el("button", { class: "sm", onclick: () => { state.playlistOpen = false; render(); } }, [svgEl("i-back", "i s"), "Player"]),
+          el("b", { text: `Playlist · ${entries.length} videos` }),
+        ]),
+        el("div", { class: "row" }, [
+          el("button", { class: `ic ${state.playlistView === "list" ? "on" : ""}`, "aria-label": "List view", onclick: () => { state.playlistView = "list"; render(); } }, svgEl("i-list", "i s")),
+          el("button", { class: `ic ${state.playlistView === "grid" ? "on" : ""}`, "aria-label": "Thumbnail view", onclick: () => { state.playlistView = "grid"; render(); } }, svgEl("i-grid", "i s")),
+        ]),
+      ]),
+      el("div", { class: "ph" }, [
+        el("label", { class: "row", style: "cursor:pointer" }, [
+          el("input", {
+            type: "checkbox",
+            checked: allSelected,
+            onchange: (e) => {
+              state.playlistSelected = entries.map(() => e.target.checked);
+              render();
+            },
+          }),
+          "Select all",
+        ]),
+        el("span", { style: "color:var(--tx2)", text: `${selectedCount} of ${entries.length} selected` }),
+      ]),
+      listEl,
+    ]);
+  }
+
+  function renderTrimControls() {
+    const D = state.duration > 0 ? state.duration : 60;
+    const S = Math.max(0, Math.min(state.trimStart, D));
+    const E = Math.max(S, Math.min(state.trimEnd || D, D));
+    const pc = (v) => `${(v / D) * 100}%`;
+
+    const sw = el("div", { id: "sw" });
+    sw.appendChild(el("div", { class: "track", style: "left:0;right:0;background:rgba(255,255,255,.3)" }));
+    sw.appendChild(el("div", { class: "track", style: `left:0;width:${pc(state.cur)};background:#fff` }));
+
+    if (state.trimOpen) {
+      sw.appendChild(el("div", { class: "track", style: `left:${pc(S)};width:${((E - S) / D) * 100}%;background:var(--acc)` }));
+
+      const makeHandle = (which, val, label) => {
+        const input = el("input", {
+          type: "text",
+          class: "tt",
+          value: fmtPrecise(val),
+          "aria-label": `${label} time (type and press Enter)`,
+          title: `Type ${label.toLowerCase()} time`,
+          onpointerdown: (e) => e.stopPropagation(),
+          onkeydown: (e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") {
+              const parsed = parseTime(e.target.value);
+              if (!isNaN(parsed)) {
+                if (which === "s") state.trimStart = Math.max(0, Math.min(parsed, E - 0.1));
+                else state.trimEnd = Math.min(D, Math.max(parsed, S + 0.1));
+              }
+              render();
+            } else if (e.key === "Escape") {
+              e.target.value = fmtPrecise(val);
+              e.target.blur();
+            }
+          },
+          onblur: (e) => {
+            const parsed = parseTime(e.target.value);
+            if (!isNaN(parsed)) {
+              if (which === "s") state.trimStart = Math.max(0, Math.min(parsed, E - 0.1));
+              else state.trimEnd = Math.min(D, Math.max(parsed, S + 0.1));
+              render();
+            }
+          },
+        });
+        const h = el("div", {
+          role: "slider",
+          tabindex: "0",
+          "aria-label": label,
+          "aria-valuemin": "0",
+          "aria-valuemax": String(D),
+          "aria-valuenow": String(val),
+          "aria-valuetext": fmtPrecise(val),
+          style: `left:${pc(val)}`,
+          onkeydown: (e) => {
+            const step = e.shiftKey ? 1 : 0.1;
+            if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+              e.preventDefault();
+              if (which === "s") state.trimStart = Math.max(0, state.trimStart - step);
+              else state.trimEnd = Math.max(S + 0.1, state.trimEnd - step);
+              render();
+            } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+              e.preventDefault();
+              if (which === "s") state.trimStart = Math.min(E - 0.1, state.trimStart + step);
+              else state.trimEnd = Math.min(D, state.trimEnd + step);
+              render();
+            }
+          },
+        }, [el("b"), input]);
+
+        h.addEventListener("pointerdown", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          h.setPointerCapture(ev.pointerId);
+          const onMove = (me) => {
+            const r = sw.getBoundingClientRect();
+            const sec = Math.max(0, Math.min(1, (me.clientX - r.left) / r.width)) * D;
+            if (which === "s") state.trimStart = Math.max(0, Math.min(Math.round(sec * 100) / 100, E - 0.1));
+            else state.trimEnd = Math.min(D, Math.max(Math.round(sec * 100) / 100, S + 0.1));
+            render();
+          };
+          const onUp = () => {
+            h.removeEventListener("pointermove", onMove);
+            h.removeEventListener("pointerup", onUp);
+          };
+          h.addEventListener("pointermove", onMove);
+          h.addEventListener("pointerup", onUp);
+        });
+        return h;
+      };
+
+      sw.appendChild(makeHandle("s", S, "Trim start"));
+      sw.appendChild(makeHandle("e", E, "Trim end"));
+    }
+
+    return sw;
+  }
+
+  function renderSingleCard() {
+    const kind = kindOfFormat(state.format);
+    const hasList = state.mediaType === "list" && state.info && Array.isArray(state.info.entries) && state.info.entries.length > 0;
+    const isDirectVideo = state.mediaType === "video" && state.platform === "Direct video link" && /\.(mp4|webm|mov)(\?|$)/i.test(state.url);
+    const title = state.localFile
+      ? state.localFile.name
+      : (state.info && state.info.title) || (state.mediaType === "wa" ? "Status video" : `${state.platform || "Video"}`);
+    const subtitle = state.localFile
+      ? "Local file"
+      : (state.info && state.info.uploader) || (state.duration > 0 ? fmtMMSS(state.duration) : state.platform);
+    const badgeText = state.trimOpen && state.trimEnd > state.trimStart
+      ? `Clip ${fmtPrecise(state.trimEnd - state.trimStart)}`
+      : `Full ${kind}`;
+
+    const vidChildren = [];
+    if (isDirectVideo) {
+      vidChildren.push(el("video", { class: "preview", src: state.url, controls: false, muted: false }));
+    } else if (state.info && state.info.thumbnail) {
+      vidChildren.push(el("img", { class: "thumb", src: state.info.thumbnail, alt: "" }));
+    }
+    vidChildren.push(el("span", { class: "tag", style: "left:10px;top:10px", text: state.mediaType === "file" ? "Local file" : state.platform }));
+    vidChildren.push(el("span", { class: "tag", style: "right:10px;top:10px;background:var(--acc)", text: badgeText }));
+
+    if (!isDirectVideo) {
+      vidChildren.push(el("button", {
+        id: "big",
+        "aria-label": "Preview clip on page",
+        title: "Play / seek active video on page",
+        onclick: () => {
+          const pv = findPageVideo();
+          if (!pv) return;
+          if (state.trimOpen) pv.currentTime = state.trimStart;
+          if (pv.paused) pv.play().catch(() => {});
+          else pv.pause();
+        },
+      }, svgEl("i-play", "i")));
+    }
+
+    const ctl = el("div", { class: "ctl" }, [
+      state.duration > 0 ? renderTrimControls() : null,
+      el("div", { class: "row", style: "margin-top:2px" }, [
+        el("span", { style: "font-size:12px;color:#e3e7ee", text: state.duration > 0 ? `${fmtMMSS(state.cur)} / ${fmtMMSS(state.duration)}` : (state.mediaType === "wa" ? (state.waBlob ? "Status detected" : "Play status on page") : "Ready") }),
+        el("span", { style: "flex:1" }),
+        hasList ? el("button", {
+          style: "height:28px;padding:0 9px;font-size:12px",
+          onclick: () => { state.playlistOpen = true; render(); },
+        }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
+        el("button", {
+          class: `ic ${state.trimOpen ? "on" : ""}`,
+          "aria-label": "Trim clip",
+          title: "Trim clip (turn off = full video)",
+          "aria-expanded": state.trimOpen ? "true" : "false",
+          onclick: () => {
+            state.trimOpen = !state.trimOpen;
+            if (state.trimOpen && state.trimEnd <= state.trimStart) {
+              state.trimStart = 0;
+              state.trimEnd = state.duration > 0 ? state.duration : 60;
+            }
+            render();
+          },
+        }, svgEl("i-cut", "i s")),
+      ]),
+    ]);
+    vidChildren.push(ctl);
+
+    const trimRow = state.trimOpen ? el("div", { class: "trim-bar" }, [
+      el("div", { class: "row" }, [
+        el("span", { text: `${fmtPrecise(state.trimStart)} → ${fmtPrecise(state.trimEnd)}` }),
+        !STANDALONE ? el("button", {
+          class: "sm",
+          title: "Capture start time from page video",
+          onclick: () => {
+            const pv = findPageVideo();
+            if (pv) {
+              state.trimStart = Math.max(0, Math.min(pv.currentTime, state.trimEnd - 0.1));
+              if (!state.duration && isFinite(pv.duration)) state.duration = pv.duration;
+              render();
+            }
+          },
+        }, "Set start") : null,
+        !STANDALONE ? el("button", {
+          class: "sm",
+          title: "Capture end time from page video",
+          onclick: () => {
+            const pv = findPageVideo();
+            if (pv) {
+              if (!state.duration && isFinite(pv.duration)) state.duration = pv.duration;
+              state.trimEnd = Math.max(state.trimStart + 0.1, pv.currentTime);
+              render();
+            }
+          },
+        }, "Set end") : null,
+      ]),
+      el("label", {}, [
+        el("input", {
+          type: "checkbox",
+          checked: state.trimAccurate,
+          onchange: (e) => { state.trimAccurate = e.target.checked; },
+        }),
+        "Accurate cut (re-encode)",
+      ]),
+    ]) : null;
+
+    return el("div", { class: "box" }, [
+      el("div", { class: "vid" }, vidChildren),
+      el("div", { class: "ttl" }, [
+        el("b", { text: title, title }),
+        el("span", { text: subtitle }),
+      ]),
+      trimRow,
+    ]);
+  }
+
+  function renderMain() {
+    const showEmpty = state.mediaType === "empty" || state.mediaType === "bad";
+    const kind = kindOfFormat(state.format);
+    const showCookies = LOGIN_SITES.has(state.platform) && state.mediaType !== "file" && state.mediaType !== "wa";
+    const selCount = state.playlistSelected.filter(Boolean).length;
+
+    const dlLabel = state.playlistOpen
+      ? `Download ${selCount} ${selCount === 1 ? "video" : "videos"}`
+      : state.mediaType === "wa"
+        ? "Save status"
+        : state.trimOpen && state.trimEnd > state.trimStart
+          ? `Download clip (${fmtPrecise(state.trimEnd - state.trimStart)})`
+          : state.mediaType === "file" && kind === "audio"
+            ? "Extract audio"
+            : "Download";
+
+    const urlRow = el("div", { class: "row" }, [
+      el("label", { for: "rc-url", class: "sr", text: "Video or playlist link" }),
+      el("input", {
+        id: "rc-url",
+        type: "text",
+        style: "flex:1;min-width:0",
+        placeholder: "Paste a video or playlist link",
+        value: state.url,
+        oninput: (e) => applyUrl(e.target.value, "paste", true),
+      }),
+      el("button", {
+        onclick: async () => {
+          try {
+            const t = await navigator.clipboard.readText();
+            applyUrl(t, "paste");
+          } catch {
+            state.statusText = "Clipboard access is blocked here. Press Ctrl+V in the box instead.";
+            state.statusKind = "err";
+            renderStatusOnly();
+          }
+        },
+      }, [svgEl("i-clip", "i s"), "Paste"]),
+      el("button", {
+        class: "ic",
+        style: "height:36px;width:36px;background:var(--neu)",
+        "aria-label": "Clear link",
+        onclick: () => applyUrl("", "paste"),
+      }, svgEl("i-cx", "i s")),
+    ]);
+
+    let srcNote = null;
+    if (state.mediaType === "bad") {
+      srcNote = el("p", { class: "note", style: "color:var(--dng)" }, [svgEl("i-alert", "i s"), "That does not look like a valid link."]);
+    } else if (state.mediaType === "file") {
+      srcNote = el("p", { class: "note" }, [svgEl("i-up", "i s"), "Local file · Extract audio or trim clip"]);
+    } else if (state.mediaType === "wa") {
+      srcNote = el("p", { class: "note" }, [svgEl("i-wa", "i s c-wa"), "WhatsApp Web · Status open in the current tab"]);
+    } else if (state.mediaType === "video" || state.mediaType === "list") {
+      const [iconId, iconCls] = SITE_ICONS[state.platform] || ["i-globe", ""];
+      const srcDesc = { tab: "Detected from current tab", clip: "From clipboard", paste: "Pasted link" }[state.src] || "";
+      srcNote = el("p", { class: "note" }, [
+        svgEl(iconId, `i s ${iconCls}`),
+        `${state.platform} · ${srcDesc}${state.mediaType === "list" ? " · Playlist detected" : ""}`,
+      ]);
+    }
+
+    const cbBanner = state.clipboardCandidate && !state.url ? el("div", { id: "cb" }, [
+      el("span", {}, [
+        svgEl("i-clip", "i s"),
+        " Link: ",
+        el("b", { id: "cbu", text: state.clipboardCandidate.replace(/^https?:\/\/(www\.)?/, "") }),
+      ]),
+      el("span", { class: "row" }, [
+        el("button", {
+          class: "sm",
+          onclick: () => {
+            const u = state.clipboardCandidate;
+            state.clipboardCandidate = "";
+            applyUrl(u, "clip");
+          },
+        }, "Use link"),
+        el("button", {
+          class: "sm ic",
+          "aria-label": "Dismiss clipboard link",
+          onclick: () => { state.clipboardCandidate = ""; render(); },
+        }, svgEl("i-cx", "i s")),
+      ]),
+    ]) : null;
+
+    // Format / Quality / Save-to selects
+    const fmtSelect = el("select", {
+      id: "rc-f",
+      onchange: (e) => {
+        state.format = e.target.value;
+        const allowedQ = QUALITY_OPTIONS[kindOfFormat(state.format)];
+        if (!allowedQ.some((q) => q.value === state.quality)) state.quality = "best";
+        render();
+      },
+    }, [
+      el("optgroup", { label: "Video" }, FORMAT_OPTIONS.video.map((o) => el("option", { value: o.value, selected: state.format === o.value, text: o.label }))),
+      el("optgroup", { label: "Audio only" }, FORMAT_OPTIONS.audio.map((o) => el("option", { value: o.value, selected: state.format === o.value, text: o.label }))),
+    ]);
+
+    const qSelect = el("select", {
+      id: "rc-q",
+      onchange: (e) => { state.quality = e.target.value; },
+    }, QUALITY_OPTIONS[kind].map((o) => el("option", { value: o.value, selected: state.quality === o.value, text: o.label })));
+
+    const dSelect = el("select", {
+      id: "rc-d",
+      onchange: async (e) => {
+        const val = e.target.value;
+        if (val === "__choose__") {
+          const r = await helperCmd("choose_folder");
+          if (r.ok && r.data && r.data.folder_id) {
+            state.folders = r.data.folders || state.folders;
+            state.defaultFolderId = r.data.folder_id;
+          }
+          render();
+          return;
+        }
+        state.defaultFolderId = val;
+        await helperCmd("set_settings", { default_folder_id: val });
+      },
+    }, [
+      ...state.folders.map((f) => el("option", { value: f.id, selected: f.id === state.defaultFolderId, text: f.label })),
+      el("option", { value: "__choose__", text: "Choose folder..." }),
+    ]);
+
+    return el("div", { class: "bd" }, [
+      cbBanner,
+      urlRow,
+      srcNote,
+      showEmpty ? renderSupportedSites() : el("div", {}, [
+        state.playlistOpen ? renderPlaylistCard() : renderSingleCard(),
+        state.mediaType !== "wa" ? el("div", { class: "grid3" }, [
+          el("div", {}, [el("label", { class: "t", for: "rc-f", text: "Format" }), fmtSelect]),
+          el("div", {}, [el("label", { class: "t", for: "rc-q", text: "Quality" }), qSelect]),
+          el("div", {}, [el("label", { class: "t", for: "rc-d", text: "Save to" }), dSelect]),
+        ]) : null,
+        state.mediaType !== "wa" && state.mediaType !== "file" ? el("div", { class: "opts" }, [
+          el("label", {}, [el("input", { type: "checkbox", checked: state.subtitles, onchange: (e) => { state.subtitles = e.target.checked; } }), "Subtitles"]),
+          el("label", {}, [el("input", { type: "checkbox", checked: state.thumbnail, onchange: (e) => { state.thumbnail = e.target.checked; } }), "Thumbnail"]),
+          showCookies ? el("label", {}, [
+            el("input", {
+              type: "checkbox",
+              checked: state.useCookies,
+              onchange: (e) => {
+                state.useCookies = e.target.checked;
+                if (state.url && state.helperStatus === "connected") scheduleFetchInfo();
+              },
+            }),
+            "Use my browser login (for login-only posts)",
+          ]) : null,
+        ]) : null,
+        el("div", { class: "dl-row" }, [
+          el("button", { id: "dl", class: "pri", disabled: state.downloading, onclick: startDownload }, [svgEl("i-dl", "i s"), dlLabel]),
+          state.downloading ? el("button", { id: "cancelBtn", class: "danger", onclick: cancelDownload }, "Cancel") : null,
+        ]),
+        el("div", { id: "progWrap", class: "prog", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(state.progressPct)), "aria-label": "Download progress" },
+          el("div", { id: "bar", style: `width:${Math.max(0, Math.min(100, state.progressPct))}%` })
+        ),
+        el("div", { class: "st-row" }, [
+          el("p", { id: "st", class: state.statusKind, "aria-live": "polite", text: state.statusText }),
+          state.statusKind === "ok" && state.lastSavedFolderId ? el("button", {
+            class: "sm",
+            onclick: () => helperCmd("open_folder", { folder_id: state.lastSavedFolderId }),
+          }, [svgEl("i-folder", "i s"), "Open folder"]) : null,
+        ]),
+        state.showUpdateFix ? el("div", { id: "errbox" }, [
+          el("span", { text: "yt-dlp may be out of date. Updating often fixes this." }),
+          el("button", {
+            class: "sm pri",
+            onclick: () => { state.view = "settings"; state.settingsPage = "updates"; refreshTools(true); render(); },
+          }, "Try updating yt-dlp"),
+        ]) : null,
+      ]),
+    ]);
+  }
+
+  function renderHistory() {
+    return el("div", { class: "bd" }, [
+      el("div", { class: "subhead" }, [
+        el("button", { class: "sm", onclick: () => { state.view = "main"; render(); } }, [svgEl("i-back", "i s"), "Back"]),
+        el("span", { class: "title", text: "Download history" }),
+        state.history.length > 0 ? el("button", {
+          class: "sm danger",
+          onclick: async () => {
+            await bgSend({ type: "RC_HISTORY_CLEAR" });
+            state.history = [];
+            render();
+          },
+        }, "Clear") : null,
+      ]),
+      state.history.length === 0
+        ? el("p", { class: "lead", style: "margin-top:20px;text-align:center", text: "No downloads yet. Saved files will appear here." })
+        : state.history.map((item) => el("div", { class: "hist-item" }, [
+            el("b", { text: item.title || item.file || "Untitled", title: item.title }),
+            el("div", { class: "hist-meta" }, [
+              el("span", { text: [item.format, item.quality, item.status].filter(Boolean).join(" · ") }),
+              el("span", { text: new Date(item.timestamp).toLocaleDateString() }),
+            ]),
+            el("div", { class: "hist-actions" }, [
+              item.folder_id && item.status === "done" ? el("button", {
+                class: "sm",
+                onclick: () => helperCmd("open_folder", { folder_id: item.folder_id }),
+              }, [svgEl("i-folder", "i s"), "Open folder"]) : null,
+              item.url ? el("button", {
+                class: "sm",
+                onclick: () => { state.view = "main"; applyUrl(item.url, "paste"); },
+              }, "Load link") : null,
+            ]),
+          ])),
+    ]);
+  }
+
+  function renderSettingsPage() {
+    const p = state.settingsPage;
+    if (p === "updates") {
+      return el("div", {}, [
+        el("p", { class: "sh", text: "Helper and tools" }),
+        el("div", { class: "card" }, [
+          el("div", { class: "srow" }, [
+            el("span", {}, [`Helper v${state.helperInfo.helperVersion}`, el("small", { text: `Protocol v${state.helperInfo.protocolVersion} · ${state.helperInfo.os || ""}` })]),
+            el("span", { class: "good" }, [svgEl("i-check", "i s"), "Up to date"]),
+          ]),
+          ...state.tools.map((t) => {
+            const busy = state.updatingTool === t.name;
+            let right;
+            if (busy) {
+              right = el("span", { class: "warn-tx", text: "Updating..." });
+            } else if (t.update_available && t.name === "yt-dlp") {
+              right = el("button", {
+                class: "pri sm",
+                onclick: async () => {
+                  state.updatingTool = t.name;
+                  state.updateMsg = "";
+                  state.updateMsgErr = false;
+                  render();
+                  const r = await helperCmd("update_ytdlp");
+                  state.updatingTool = null;
+                  if (r.ok) {
+                    const nv = (r.data && r.data.version) || "latest";
+                    const pv = r.data && r.data.previous_version;
+                    state.updateMsg = pv ? `yt-dlp updated to ${nv}. Previous ${pv} is kept for rollback.` : `yt-dlp updated to ${nv}.`;
+                    await refreshTools(false);
+                  } else {
+                    state.updateMsgErr = true;
+                    state.updateMsg = (r.error && r.error.message) || "Update failed.";
+                  }
+                  render();
+                },
+              }, "Update");
+            } else if (t.installed) {
+              right = el("span", { class: "good" }, [svgEl("i-check", "i s"), "Up to date"]);
+            } else {
+              right = el("button", {
+                class: "sm",
+                onclick: async () => {
+                  state.updatingTool = t.name;
+                  render();
+                  await helperCmd("update_tools", { tool: t.name });
+                  state.updatingTool = null;
+                  await refreshTools(false);
+                  render();
+                },
+              }, "Install");
+            }
+            return el("div", { class: "srow" }, [
+              el("span", {}, [
+                `${t.name} ${t.version ? (t.version.startsWith("v") ? t.version : `v${t.version}`) : "(not installed)"}`,
+                t.update_available && t.latest_version ? el("small", { text: `Update available: ${t.latest_version}` }) : null,
+                t.system_fallback ? el("small", { text: "Using system binary (Repair downloads verified copy)" }) : null,
+                t.can_rollback && t.previous_version ? el("small", {}, [
+                  `Previous ${t.previous_version} kept. `,
+                  el("button", {
+                    class: "link",
+                    onclick: async () => {
+                      const r = await helperCmd("rollback_tool", { tool: t.name });
+                      if (r.ok) await refreshTools(false);
+                      render();
+                    },
+                  }, `Roll back to ${t.previous_version}`),
+                ]) : null,
+              ]),
+              right,
+            ]);
+          }),
+          el("label", { class: "sw-row" }, [
+            el("input", {
+              type: "checkbox",
+              checked: state.autoUpdateYtdlp,
+              onchange: async (e) => {
+                state.autoUpdateYtdlp = e.target.checked;
+                await helperCmd("set_settings", { auto_update_ytdlp: e.target.checked });
+              },
+            }),
+            "Update yt-dlp automatically",
+          ]),
+        ]),
+        el("button", { class: "sm", onclick: () => refreshTools(true) }, [svgEl("i-ref", "i s"), "Check for updates"]),
+        state.updateMsg ? el("p", { class: "help", style: state.updateMsgErr ? "color:var(--dng)" : "color:var(--oktx)", text: state.updateMsg }) : null,
+      ]);
+    }
+
+    if (p === "appearance") {
+      return el("div", {}, [
+        el("p", { class: "sh", text: "Theme" }),
+        el("div", { class: "seg", role: "group", "aria-label": "Theme" }, [
+          ["", "System"], ["light", "Light"], ["dark", "Dark"],
+        ].map(([val, label]) => el("button", {
+          class: state.theme === val ? "on" : "",
+          "aria-pressed": state.theme === val ? "true" : "false",
+          onclick: () => { applyTheme(val); savePref({ rc_theme: val }); render(); },
+        }, label))),
+        !STANDALONE ? el("div", { style: "margin-top:18px" }, [
+          el("p", { class: "sh", text: "Panel position on site" }),
+          el("div", { class: "seg", role: "group", "aria-label": "Panel position" }, [
+            ["left", "Left", "i-pl-l"], ["right", "Right", "i-pl-r"], ["popup", "Popup", "i-pop"],
+          ].map(([pos, label, ic]) => el("button", {
+            class: state.pos === pos ? "on" : "",
+            "aria-pressed": state.pos === pos ? "true" : "false",
+            onclick: () => {
+              state.pos = pos;
+              panel.className = pos;
+              backdrop.classList.toggle("show", state.open && pos === "popup");
+              savePref({ rc_pos: pos });
+              render();
+            },
+          }, [svgEl(ic, "i"), label]))),
+          el("p", { class: "help", text: "Dock RC Saver to the left or right of the page, or open it as a centered popup." }),
+        ]) : null,
+      ]);
+    }
+
+    if (p === "maintenance") {
+      return el("div", {}, [
+        el("p", { class: "sh", text: "Maintenance" }),
+        el("div", { class: "maint" }, [
+          el("button", {
+            onclick: () => { state.view = "main"; runSetupTools(true); },
+          }, [svgEl("i-ref", "i s"), "Repair tools"]),
+          el("button", {
+            onclick: () => {
+              state.view = "main";
+              triggerInstallerDownload(IS_WINDOWS ? "windows" : "linux");
+            },
+          }, [svgEl("i-dl", "i s"), "Fresh install"]),
+          el("button", {
+            class: "danger",
+            onclick: () => { state.uninstallConfirmOpen = true; render(); },
+          }, [svgEl("i-trash", "i s"), "Uninstall helper"]),
+        ]),
+        el("p", { class: "help", text: "Repair re-downloads and SHA-256 verifies yt-dlp, ffmpeg and Deno. Fresh install lets you re-run the installer once." }),
+        state.uninstallConfirmOpen ? el("div", { id: "unc" }, [
+          el("b", { text: "Remove the helper, its tools and its browser registrations?" }),
+          el("label", {}, [
+            el("input", {
+              type: "checkbox",
+              checked: state.keepSettingsOnUninstall,
+              onchange: (e) => { state.keepSettingsOnUninstall = e.target.checked; },
+            }),
+            "Keep my settings and history",
+          ]),
+          el("div", { class: "row" }, [
+            el("button", {
+              class: "sm danger",
+              onclick: async () => {
+                const keep = state.keepSettingsOnUninstall;
+                await helperCmd("uninstall", { keep_settings: keep });
+                if (!keep) await bgSend({ type: "RC_HISTORY_CLEAR" });
+                state.uninstallConfirmOpen = false;
+                state.view = "main";
+                state.helperStatus = "not_found";
+                render();
+              },
+            }, keepLabel()),
+            el("button", { class: "sm", onclick: () => { state.uninstallConfirmOpen = false; render(); } }, "Cancel"),
+          ]),
+        ]) : null,
+      ]);
+    }
+
+    if (p === "help") {
+      return el("div", { class: "help-card" }, HELP_SECTIONS.map((sec, idx) =>
+        el("details", { open: idx === 0 }, [
+          el("summary", { text: sec.title }),
+          ...(sec.body || []).map((t) => el("p", { text: t })),
+          sec.list ? el("ul", {}, sec.list.map((li) => el("li", { text: li }))) : null,
+        ])
+      ));
+    }
+
+    if (p === "about") {
+      const extLink = (href, text) => el("a", {
+        href,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        style: "color:var(--acc);text-decoration:none;font-weight:500",
+        text,
+      });
+      return el("div", {}, [
+        el("div", { class: "card" }, [
+          el("div", { class: "srow" }, [el("b", { text: "RC Saver" }), el("span", { text: `v${APP_VERSION} · MIT License` })]),
+          el("div", { class: "srow" }, [el("span", { text: "Helper" }), el("span", { text: `v${state.helperInfo.helperVersion} (protocol v${state.helperInfo.protocolVersion})` })]),
+          el("div", { class: "srow" }, [el("span", { text: "Platform" }), el("span", { text: `${state.helperInfo.os || "unknown"} ${state.helperInfo.arch || ""}`.trim() })]),
+          el("div", { class: "srow", style: "flex-direction:column;align-items:flex-start;gap:4px" }, [
+            el("span", { text: "Locked Extension ID" }),
+            el("span", { class: "code-pill", text: EXTENSION_ID }),
+          ]),
+        ]),
+        el("p", { class: "sh", text: "Credits & Open Source" }),
+        el("div", { class: "card" }, [
+          el("div", { class: "srow" }, [extLink("https://github.com/yt-dlp/yt-dlp", "yt-dlp"), el("span", { style: "color:var(--tx2);font-size:12px", text: "Unlicense" })]),
+          el("div", { class: "srow" }, [extLink("https://ffmpeg.org", "FFmpeg"), el("span", { style: "color:var(--tx2);font-size:12px", text: "LGPL / GPL" })]),
+          el("div", { class: "srow" }, [extLink("https://github.com/BtbN/FFmpeg-Builds", "BtbN/FFmpeg-Builds"), el("span", { style: "color:var(--tx2);font-size:12px", text: "Static builds" })]),
+          el("div", { class: "srow" }, [extLink("https://deno.com", "Deno"), el("span", { style: "color:var(--tx2);font-size:12px", text: "MIT License" })]),
+          el("div", { class: "srow" }, [extLink("https://github.com/rckukaswal/rc-saver", "RC Saver on GitHub"), el("span", { style: "color:var(--tx2);font-size:12px", text: "Source & releases" })]),
+        ]),
+        el("p", { class: "help", text: "Thanks to the open-source teams above. Tools are fetched directly from official releases with SHA-256 verification over Firefox Native Messaging with zero open ports." }),
+        el("p", { class: "help", text: "Not affiliated with yt-dlp, FFmpeg, Deno, or any supported site. Download only media you own or have permission to save." }),
+      ]);
+    }
+
+    // Settings home menu
+    const items = [
+      ["updates", "Updates", "i-up2"],
+      ["appearance", "Appearance", "i-palette"],
+      ["maintenance", "Repair and uninstall", "i-wrench"],
+      ["help", "Help & full guide", "i-help"],
+      ["about", "About", "i-info"],
+    ];
+    return el("div", { class: "nav" }, items.map(([id, label, ic]) =>
+      el("button", {
+        type: "button",
+        onclick: () => {
+          state.settingsPage = id;
+          if (id === "updates") refreshTools(true);
+          render();
+        },
+      }, [svgEl(ic, "i"), el("span", { text: label }), el("span", { class: "chev", text: "›" })])
+    ));
+  }
+
+  function keepLabel() {
+    return state.keepSettingsOnUninstall ? "Remove (keep settings)" : "Remove everything";
+  }
+
+  function renderSettings() {
+    const titles = { updates: "Updates", appearance: "Appearance", maintenance: "Repair and uninstall", help: "Help", about: "About" };
+    return el("div", { class: "bd" }, [
+      el("div", { class: "subhead" }, [
+        el("button", {
+          class: "sm",
+          onclick: () => {
+            if (state.settingsPage) state.settingsPage = null;
+            else state.view = "main";
+            render();
+          },
+        }, [svgEl("i-back", "i s"), "Back"]),
+        el("span", { class: "title", text: state.settingsPage ? titles[state.settingsPage] : "Settings" }),
+        el("button", {
+          class: "sm",
+          "aria-label": "Home",
+          title: "Home",
+          onclick: () => { state.settingsPage = null; state.view = "main"; render(); },
+        }, svgEl("i-home", "i s")),
+      ]),
+      renderSettingsPage(),
+    ]);
+  }
+
+  function render() {
+    panel.innerHTML = "";
+    panel.className = STANDALONE ? "standalone" : state.pos;
+    panel.hidden = !state.open;
+    backdrop.classList.toggle("show", !STANDALONE && state.open && state.pos === "popup");
+
+    panel.appendChild(renderHeader());
+
+    if (state.view === "history") {
+      panel.appendChild(renderHistory());
+    } else if (state.view === "settings") {
+      panel.appendChild(renderSettings());
+    } else {
+      switch (state.helperStatus) {
+        case "not_found": panel.appendChild(renderNotFound()); break;
+        case "wait": panel.appendChild(renderWaiting()); break;
+        case "setup": panel.appendChild(renderSetup()); break;
+        case "update_needed": panel.appendChild(renderUpdateNeeded()); break;
+        default: panel.appendChild(renderMain()); break;
+      }
+    }
+
+    if (state.view === "settings") {
+      panel.appendChild(el("div", { class: "ver", text: `RC Saver version ${APP_VERSION}` }));
+    }
+  }
+
+  async function setOpen(on) {
+    state.open = on;
+    if (on) {
+      render();
+      if (!STANDALONE && !state.url && /^https?:\/\//i.test(location.href)) {
+        const c = classifyUrl(location.href);
+        if (c.type === "video" || c.type === "list" || c.type === "wa") {
+          applyUrl(location.href, "tab");
+        } else {
+          checkClipboard();
+        }
+      }
+      const res = await bgSend({ type: "RC_PROBE" });
+      if (res.ok) applyHelperState(res.state);
+    } else {
+      stopPolling();
+      render();
+    }
+  }
+
+  // Receive background events
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.type === "RC_TOGGLE_PANEL") {
+      setOpen(!state.open);
+    } else if (msg.type === "RC_OPEN_PANEL") {
+      setOpen(true);
+    } else if (msg.type === "RC_HELPER_STATE") {
+      applyHelperState(msg.state);
+    } else if (msg.type === "RC_HELPER_EVENT") {
+      if (msg.event === "progress" && msg.data) {
+        if (!state.activeJobId || msg.id === state.activeJobId || msg.data.id === state.activeJobId) {
+          const d = msg.data;
+          state.progressPct = Number(d.percent) || state.progressPct;
+          const parts = [];
+          const stageLabel = {
+            starting: "Starting...",
+            downloading: `Downloading ${Math.round(state.progressPct)}%`,
+            processing: "Processing...",
+            merging: "Merging video + audio...",
+            extracting: "Extracting audio...",
+            finishing: "Embedding metadata...",
+            done: "Done",
+          }[d.stage] || d.stage || "Working...";
+          parts.push(stageLabel);
+          if (d.speed) parts.push(d.speed);
+          if (d.eta) parts.push(`ETA ${d.eta}`);
+          if (d.size) parts.push(d.size);
+          state.statusText = parts.join(" · ");
+          state.statusKind = "";
+          renderStatusOnly();
+        }
+      } else if (msg.event === "tool_progress" && msg.data) {
+        const idx = state.tools.findIndex((t) => t.name === msg.data.tool);
+        if (idx >= 0) {
+          state.tools[idx].state = msg.data.state;
+          state.tools[idx].percent = msg.data.percent;
+          if (state.helperStatus === "setup") render();
+        }
+      } else if (msg.event === "tool_updated" && msg.data) {
+        refreshTools(false);
+      }
+    }
+  });
+
+  // Load saved preferences & boot
+  (async () => {
+    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos"] });
+    if (prefs.ok && prefs.data) {
+      applyTheme(prefs.data.rc_theme || "");
+      if (prefs.data.rc_pos) state.pos = prefs.data.rc_pos;
+    }
+    if (STANDALONE) {
+      await setOpen(true);
+    } else {
+      render();
+    }
+  })();
+})();

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Go vet and unit/security tests
+        working-directory: helper
+        run: |
+          go vet ./...
+          go test -v ./...
+
+      - name: Build Linux and Windows binaries
+        working-directory: helper
+        run: |
+          go build -trimpath -ldflags="-s -w" -o rc-saver-helper .
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o rc-saver-helper.exe .
+
+      - name: End-to-end Native Messaging security tests
+        run: python3 tests/test-native-messaging.py
+
+      - name: Extension and shell syntax checks
+        run: |
+          for dir in chrome firefox; do
+            python3 -m json.tool "$dir/manifest.json" > /dev/null
+            node --check "$dir/service-worker.js"
+            node --check "$dir/content/panel.js"
+            node --check "$dir/pages/standalone.js"
+          done
+          sh -n installer/linux/install.sh
+          sh -n installer/linux/uninstall.sh

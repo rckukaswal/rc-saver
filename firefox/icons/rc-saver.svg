@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="rcBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f0433d"/>
+      <stop offset="55%" stop-color="#dc2c27"/>
+      <stop offset="100%" stop-color="#b01916"/>
+    </linearGradient>
+    <linearGradient id="rcGloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.08"/>
+    </linearGradient>
+    <filter id="rcShadow" x="-15%" y="-10%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#5c0907" flood-opacity="0.34"/>
+    </filter>
+  </defs>
+  <!-- Rounded squircle app badge -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#rcBg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#rcGloss)"/>
+  <rect x="5" y="5" width="118" height="118" rx="27" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2"/>
+  <!-- Crisp save bookmark emblem with integrated play-download cutout -->
+  <g filter="url(#rcShadow)">
+    <path d="M35 24c-5.523 0-10 4.477-10 10v68.5c0 3.31 3.74 5.25 6.45 3.35L64 83.2l32.55 22.65c2.71 1.9 6.45-.04 6.45-3.35V34c0-5.523-4.477-10-10-10H35z" fill="#ffffff"/>
+  </g>
+  <!-- Integrated crimson download chevron + stem inside bookmark -->
+  <path d="M64 38v23" stroke="#d92924" stroke-width="11" stroke-linecap="round"/>
+  <path d="M47 52.5L64 69.5L81 52.5" fill="none" stroke="#d92924" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
