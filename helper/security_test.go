@@ -55,7 +55,7 @@ func TestCommandWhitelist(t *testing.T) {
 	if IsAllowedCommand("exec") || IsAllowedCommand("shell") || IsAllowedCommand("rm") || IsAllowedCommand("") {
 		t.Fatal("unexpected dangerous command allowed")
 	}
-	for _, cmd := range []string{"ping", "info", "download", "cancel", "list_jobs", "choose_folder", "choose_file", "open_folder", "tools_status", "setup_tools", "repair_tools", "update_ytdlp", "update_tools", "rollback_tool", "get_settings", "set_settings", "uninstall"} {
+	for _, cmd := range []string{"ping", "info", "preview_stream", "download", "cancel", "list_jobs", "choose_folder", "choose_file", "open_folder", "tools_status", "setup_tools", "repair_tools", "update_ytdlp", "update_tools", "rollback_tool", "get_settings", "set_settings", "uninstall"} {
 		if !IsAllowedCommand(cmd) {
 			t.Fatalf("expected command %q to be allowed", cmd)
 		}

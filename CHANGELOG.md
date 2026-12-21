@@ -2,6 +2,13 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.0.1] - 2026-12-21
+
+### Fixed
+- Replaced YouTube iframe embedding (which caused `Error 152-4` / `Error 153` on extension pages and music videos) with a new `preview_stream` helper command that streams a progressive `video/mp4` preview directly into a native `<video>` player inside the panel (zero ads, zero open ports, smooth Trim `Preview clip` and `Set start` / `Set end`).
+- Fixed SPA navigation auto-detection (YouTube/IG/X/LinkedIn/FB), YouTube Radio Mix (`list=RD...`) defaulting to current video, and added a `Detected on this page` chooser list + refresh (`↻`) button.
+- Fixed Trim handle drag capture, edge-clamped `MM:SS.cs` timestamps, and wider `Save to` dropdown.
+
 ## [1.0.0] - 2026-12-21
 
 ### Added

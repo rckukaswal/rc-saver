@@ -193,6 +193,9 @@
     trimAccurate: false,
     isRadioMix: false,
     embedOpen: false,
+    previewStreamUrl: "",
+    previewStreamFor: "",
+    previewLoading: false,
     previewClipActive: false,
     pagePlaying: false,
     lastTabUrl: "",
@@ -693,6 +696,11 @@
     state.playlistSelected = [];
     state.trimOpen = false;
     state.embedOpen = false;
+    state.previewStreamUrl = "";
+    state.previewStreamFor = "";
+    state.previewLoading = false;
+    state.previewClipActive = false;
+    state.pagePlaying = false;
     state.showUpdateFix = false;
     state.statusText = "Ready";
     state.statusKind = "";
@@ -1358,11 +1366,19 @@
     het.style.transform = `translateX(calc(-50% + ${ce - xe}px))`;
   }
 
+  function activePreviewVideo() {
+    const inside = shadow.getElementById("rc-preview-vid");
+    if (inside) return inside;
+    if (!STANDALONE && state.src === "tab") return findPageVideo();
+    return null;
+  }
+
   function updatePlaybackBarDOM() {
     const D = state.duration > 0 ? state.duration : 60;
     const pl = shadow.getElementById("rc-pl");
     const ph = shadow.getElementById("ph");
     const now = shadow.getElementById("rc-now");
+    const big = shadow.getElementById("big");
     const bigUse = shadow.querySelector("#big use");
     const ppUse = shadow.querySelector("#rc-pp use");
     const p = `${Math.max(0, Math.min(100, (state.cur / D) * 100))}%`;
@@ -1372,6 +1388,10 @@
     const iconRef = state.pagePlaying ? "#i-pause" : "#i-play";
     if (bigUse) bigUse.setAttribute("href", iconRef);
     if (ppUse) ppUse.setAttribute("href", iconRef);
+    if (big && shadow.getElementById("rc-preview-vid")) {
+      big.style.opacity = state.pagePlaying ? "0" : "1";
+      big.style.pointerEvents = state.pagePlaying ? "none" : "auto";
+    }
   }
 
   function updateTrimDOM() {
@@ -1422,7 +1442,7 @@
       const r = sw.getBoundingClientRect();
       const sec = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * D;
       state.cur = sec;
-      const pv = state.src === "tab" ? findPageVideo() : null;
+      const pv = activePreviewVideo();
       if (pv) pv.currentTime = sec;
       updatePlaybackBarDOM();
     });
@@ -1543,11 +1563,72 @@
       : `Full ${kind}`;
 
     const pageVideo = (!STANDALONE && state.src === "tab") ? findPageVideo() : null;
-    const useTabPlayer = Boolean(pageVideo);
+    const hasNativeStream = Boolean(state.previewStreamUrl && state.previewStreamFor === state.url);
+    const canPreviewNative = Boolean(pageVideo || hasNativeStream || state.mediaType === "video" || state.mediaType === "list");
+
+    const attachPreviewListeners = (v) => {
+      v.addEventListener("timeupdate", () => {
+        if (state.draggingTrim) return;
+        state.cur = v.currentTime || 0;
+        if (!state.duration && isFinite(v.duration) && v.duration > 0) {
+          state.duration = v.duration;
+          if (!state.trimOpen) state.trimEnd = state.duration;
+        }
+        if (state.previewClipActive && state.trimOpen && state.trimEnd > state.trimStart && state.cur >= state.trimEnd) {
+          v.pause();
+          state.previewClipActive = false;
+        }
+        updatePlaybackBarDOM();
+      });
+      v.addEventListener("play", () => { state.pagePlaying = true; updatePlaybackBarDOM(); });
+      v.addEventListener("pause", () => { state.pagePlaying = false; updatePlaybackBarDOM(); });
+      v.addEventListener("ended", () => { state.pagePlaying = false; state.previewClipActive = false; updatePlaybackBarDOM(); });
+      v.addEventListener("error", () => {
+        state.previewStreamUrl = "";
+        state.previewStreamFor = "";
+        state.pagePlaying = false;
+        state.statusText = "Preview stream could not play — Download and Trim still work.";
+        state.statusKind = "";
+        render();
+      });
+    };
+
+    const startNativeStream = async (previewOnlyClip = false) => {
+      if (state.previewLoading) return;
+      state.previewLoading = true;
+      state.statusText = "Loading preview stream...";
+      state.statusKind = "";
+      renderStatusOnly();
+      const reqUrl = state.url;
+      const res = await helperCmd("preview_stream", { url: reqUrl }, { withCookies: state.useCookies });
+      state.previewLoading = false;
+      if (state.url !== reqUrl) return;
+      if (res.ok && res.data && res.data.stream_url) {
+        state.previewStreamUrl = res.data.stream_url;
+        state.previewStreamFor = reqUrl;
+        state.previewClipActive = previewOnlyClip;
+        state.statusText = "Ready";
+        render();
+        requestAnimationFrame(() => {
+          const pv = shadow.getElementById("rc-preview-vid");
+          if (pv) {
+            if (previewOnlyClip && state.trimOpen && state.trimEnd > state.trimStart) {
+              pv.currentTime = state.trimStart;
+            } else if (state.cur > 0) {
+              pv.currentTime = state.cur;
+            }
+            pv.play().catch(() => {});
+          }
+        });
+      } else {
+        state.statusText = (res.error && res.error.message) || "In-panel preview unavailable — Download still works.";
+        state.statusKind = "";
+        renderStatusOnly();
+      }
+    };
 
     const playOrPreview = (previewOnlyClip = false) => {
-      // Best path: control the live <video> already playing on the tab (zero Error 152 / embed blocks!).
-      const pv = (!STANDALONE && state.src === "tab") ? findPageVideo() : null;
+      const pv = activePreviewVideo();
       if (pv) {
         if (previewOnlyClip && state.trimOpen && state.trimEnd > state.trimStart) {
           pv.currentTime = state.trimStart;
@@ -1567,95 +1648,87 @@
         updatePlaybackBarDOM();
         return;
       }
-      // Fallback for pasted links / standalone mode: open YouTube embed inside panel.
-      if (ytId) {
-        state.embedOpen = true;
-        render();
+      if (state.mediaType === "video" || state.mediaType === "list") {
+        startNativeStream(previewOnlyClip);
       }
     };
 
     const vidChildren = [];
-    if (isDirectVideo) {
-      vidChildren.push(el("video", { class: "preview", src: state.url, controls: true, playsinline: true }));
-    } else if (ytId && state.embedOpen && !useTabPlayer) {
-      const startSec = state.trimOpen ? Math.floor(Math.max(0, state.trimStart)) : Math.floor(Math.max(0, state.cur));
-      const endPart = state.trimOpen && state.trimEnd > state.trimStart ? `&end=${Math.ceil(state.trimEnd)}` : "";
-      const embedSrc = `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&start=${startSec}${endPart}`;
-      vidChildren.push(el("iframe", {
-        class: "embed",
-        src: embedSrc,
-        title: title,
-        referrerpolicy: "strict-origin-when-cross-origin",
-        allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
-        allowfullscreen: true,
-      }));
-      vidChildren.push(el("button", {
-        id: "embedClose",
-        type: "button",
-        onclick: () => { state.embedOpen = false; render(); },
-      }, "Close player"));
-    } else {
-      if (state.info && state.info.thumbnail) {
-        vidChildren.push(el("img", { class: "thumb", src: state.info.thumbnail, alt: "" }));
-      }
-      vidChildren.push(el("span", { class: "tag", style: "left:10px;top:10px", text: state.mediaType === "file" ? "Local file" : state.platform }));
-      vidChildren.push(el("span", { id: "rc-badge", class: "tag", style: "right:10px;top:10px;background:var(--acc)", text: badgeText }));
-      vidChildren.push(el("button", {
-        id: "big",
-        "aria-label": useTabPlayer ? (state.pagePlaying ? "Pause video on page" : "Play video on page") : (ytId ? "Play preview inside panel" : "Play"),
-        title: useTabPlayer ? "Play / pause live tab video (no embed errors)" : "Play preview inside RC Saver",
+    if (isDirectVideo || hasNativeStream) {
+      const src = isDirectVideo ? state.url : state.previewStreamUrl;
+      const vidEl = el("video", {
+        id: "rc-preview-vid",
+        class: "preview",
+        src,
+        poster: (state.info && state.info.thumbnail) || undefined,
+        referrerpolicy: "no-referrer",
+        playsinline: true,
+        preload: "metadata",
         onclick: () => playOrPreview(false),
-      }, svgEl(state.pagePlaying ? "i-pause" : "i-play", "i")));
-
-      const ctl = el("div", { class: "ctl" }, [
-        state.duration > 0 ? renderTrimControls() : null,
-        el("div", { class: "row", style: "margin-top:2px" }, [
-          el("button", {
-            id: "rc-pp",
-            class: "ic",
-            "aria-label": "Play or pause",
-            onclick: () => playOrPreview(false),
-          }, svgEl(state.pagePlaying ? "i-pause" : "i-play", "i s")),
-          el("span", { id: "rc-now", style: "font-size:12px;color:#e3e7ee;font-variant-numeric:tabular-nums", text: state.duration > 0 ? `${fmtMMSS(state.cur)} / ${fmtMMSS(state.duration)}` : (state.mediaType === "wa" ? (state.waBlob ? "Status detected" : "Play status on page") : "Ready") }),
-          el("span", { style: "flex:1" }),
-          state.trimOpen && (useTabPlayer || ytId) ? el("button", {
-            class: "sm",
-            title: useTabPlayer ? "Play only trimmed range on page (auto-pauses at end)" : "Preview trimmed clip in player",
-            onclick: () => playOrPreview(true),
-          }, [svgEl("i-play", "i s"), "Preview clip"]) : null,
-          hasList ? el("button", {
-            style: "height:28px;padding:0 9px;font-size:12px",
-            onclick: () => { state.playlistOpen = true; render(); },
-          }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
-          el("button", {
-            class: `ic ${state.trimOpen ? "on" : ""}`,
-            "aria-label": "Trim clip",
-            title: "Trim clip (turn off = full video)",
-            "aria-expanded": state.trimOpen ? "true" : "false",
-            onclick: () => {
-              state.trimOpen = !state.trimOpen;
-              state.embedOpen = false;
-              state.previewClipActive = false;
-              if (state.trimOpen && state.trimEnd <= state.trimStart) {
-                state.trimStart = 0;
-                state.trimEnd = state.duration > 0 ? state.duration : 60;
-              }
-              render();
-            },
-          }, svgEl("i-cut", "i s")),
-        ]),
-      ]);
-      vidChildren.push(ctl);
+      });
+      attachPreviewListeners(vidEl);
+      vidChildren.push(vidEl);
+    } else if (state.info && state.info.thumbnail) {
+      vidChildren.push(el("img", { class: "thumb", src: state.info.thumbnail, alt: "" }));
     }
+
+    vidChildren.push(el("span", { class: "tag", style: "left:10px;top:10px", text: state.mediaType === "file" ? "Local file" : state.platform }));
+    vidChildren.push(el("span", { id: "rc-badge", class: "tag", style: "right:10px;top:10px;background:var(--acc)", text: badgeText }));
+    vidChildren.push(el("button", {
+      id: "big",
+      "aria-label": state.pagePlaying ? "Pause video" : "Play video",
+      title: pageVideo ? "Play / pause live tab video" : "Play preview inside RC Saver",
+      style: hasNativeStream && state.pagePlaying ? "opacity:0;pointer-events:none" : undefined,
+      onclick: () => playOrPreview(false),
+    }, svgEl(state.pagePlaying ? "i-pause" : "i-play", "i")));
+
+    const ctl = el("div", { class: "ctl" }, [
+      state.duration > 0 ? renderTrimControls() : null,
+      el("div", { class: "row", style: "margin-top:2px" }, [
+        el("button", {
+          id: "rc-pp",
+          class: "ic",
+          "aria-label": "Play or pause",
+          onclick: () => playOrPreview(false),
+        }, svgEl(state.pagePlaying ? "i-pause" : "i-play", "i s")),
+        el("span", { id: "rc-now", style: "font-size:12px;color:#e3e7ee;font-variant-numeric:tabular-nums", text: state.duration > 0 ? `${fmtMMSS(state.cur)} / ${fmtMMSS(state.duration)}` : (state.mediaType === "wa" ? (state.waBlob ? "Status detected" : "Play status on page") : "Ready") }),
+        el("span", { style: "flex:1" }),
+        state.trimOpen && canPreviewNative ? el("button", {
+          class: "sm",
+          title: "Play only trimmed range (auto-pauses at end)",
+          onclick: () => playOrPreview(true),
+        }, [svgEl("i-play", "i s"), "Preview clip"]) : null,
+        hasList ? el("button", {
+          style: "height:28px;padding:0 9px;font-size:12px",
+          onclick: () => { state.playlistOpen = true; render(); },
+        }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
+        el("button", {
+          class: `ic ${state.trimOpen ? "on" : ""}`,
+          "aria-label": "Trim clip",
+          title: "Trim clip (turn off = full video)",
+          "aria-expanded": state.trimOpen ? "true" : "false",
+          onclick: () => {
+            state.trimOpen = !state.trimOpen;
+            state.previewClipActive = false;
+            if (state.trimOpen && state.trimEnd <= state.trimStart) {
+              state.trimStart = 0;
+              state.trimEnd = state.duration > 0 ? state.duration : 60;
+            }
+            render();
+          },
+        }, svgEl("i-cut", "i s")),
+      ]),
+    ]);
+    vidChildren.push(ctl);
 
     const trimRow = state.trimOpen ? el("div", { class: "trim-bar" }, [
       el("div", { class: "row" }, [
         el("span", { id: "rc-trim-range", style: "font-variant-numeric:tabular-nums", text: `${fmtPrecise(state.trimStart)} → ${fmtPrecise(state.trimEnd)}` }),
-        !STANDALONE ? el("button", {
+        (pageVideo || hasNativeStream || isDirectVideo) ? el("button", {
           class: "sm",
-          title: "Capture start time from page video",
+          title: "Capture start time from playing video",
           onclick: () => {
-            const pv = findPageVideo();
+            const pv = activePreviewVideo();
             if (pv) {
               if (!state.duration && isFinite(pv.duration)) state.duration = pv.duration;
               state.trimStart = Math.max(0, Math.min(pv.currentTime, (state.trimEnd || pv.duration) - 0.1));
@@ -1663,11 +1736,11 @@
             }
           },
         }, "Set start") : null,
-        !STANDALONE ? el("button", {
+        (pageVideo || hasNativeStream || isDirectVideo) ? el("button", {
           class: "sm",
-          title: "Capture end time from page video",
+          title: "Capture end time from playing video",
           onclick: () => {
-            const pv = findPageVideo();
+            const pv = activePreviewVideo();
             if (pv) {
               if (!state.duration && isFinite(pv.duration)) state.duration = pv.duration;
               state.trimEnd = Math.max(state.trimStart + 0.1, pv.currentTime);

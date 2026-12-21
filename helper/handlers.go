@@ -51,6 +51,8 @@ func (s *Server) Dispatch(ctx context.Context, req Request) {
 		s.handleOpenFolder(req)
 	case "info":
 		s.handleInfo(ctx, req)
+	case "preview_stream":
+		s.handlePreviewStream(ctx, req)
 	case "download":
 		s.handleDownload(ctx, req)
 	case "cancel":
@@ -272,6 +274,27 @@ func (s *Server) handleInfo(ctx context.Context, req Request) {
 	res, err := FetchInfo(ctx, s.tm, args)
 	if err != nil {
 		s.cfg.Log("warn", "info failed: "+err.Error())
+		code := ErrToolFailed
+		if strings.Contains(err.Error(), "not installed") {
+			code = ErrToolsMissing
+		} else if strings.Contains(err.Error(), "URL") || strings.Contains(err.Error(), "http") {
+			code = ErrBadArgs
+		}
+		_ = s.fw.ReplyErr(req.ID, code, err.Error())
+		return
+	}
+	_ = s.fw.ReplyOK(req.ID, res)
+}
+
+func (s *Server) handlePreviewStream(ctx context.Context, req Request) {
+	var args InfoArgs
+	if err := json.Unmarshal(req.Args, &args); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrBadArgs, "Invalid preview request")
+		return
+	}
+	res, err := FetchPreviewStream(ctx, s.tm, args)
+	if err != nil {
+		s.cfg.Log("warn", "preview_stream failed: "+err.Error())
 		code := ErrToolFailed
 		if strings.Contains(err.Error(), "not installed") {
 			code = ErrToolsMissing

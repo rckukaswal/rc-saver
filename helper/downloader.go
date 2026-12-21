@@ -245,6 +245,68 @@ func FetchInfo(ctx context.Context, tm *ToolManager, args InfoArgs) (MediaInfoRe
 	return res, nil
 }
 
+// FetchPreviewStream resolves a direct progressive HTTP(S) media stream URL via yt-dlp
+// so standalone extension pages and pasted links can preview natively in <video> without iframe Error 153.
+func FetchPreviewStream(ctx context.Context, tm *ToolManager, args InfoArgs) (map[string]any, error) {
+	safeURL, err := ValidateURL(args.URL)
+	if err != nil {
+		return nil, err
+	}
+	ytPath, _ := tm.ResolveExecutable("yt-dlp")
+	if ytPath == "" {
+		return nil, errors.New("yt-dlp is not installed yet")
+	}
+
+	ckPath, cleanup, err := WriteTempCookies(args.Cookies)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+
+	cmdArgs := []string{
+		"--ignore-config",
+		"--no-warnings",
+		"--no-playlist",
+		"-f", "18/b[ext=mp4][acodec!=none][vcodec!=none][protocol^=http]/b[acodec!=none][vcodec!=none][protocol^=http]/b[protocol^=http]",
+		"-g",
+	}
+	if denoPath, _ := tm.ResolveExecutable("deno"); denoPath != "" {
+		cmdArgs = append(cmdArgs, "--js-runtimes", "deno:"+denoPath)
+	}
+	if ckPath != "" {
+		cmdArgs = append(cmdArgs, "--cookies", ckPath)
+	}
+	cmdArgs = append(cmdArgs, "--", safeURL)
+
+	runCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(runCtx, ytPath, cmdArgs...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return nil, errors.New(MaskURLs(firstLine(msg)))
+	}
+
+	streamURL := ""
+	for _, line := range strings.Split(string(out), "\n") {
+		cand := strings.TrimSpace(line)
+		if strings.HasPrefix(cand, "https://") || strings.HasPrefix(cand, "http://") {
+			streamURL = cand
+			break
+		}
+	}
+	if streamURL == "" {
+		return nil, errors.New("no direct preview stream available for this link")
+	}
+	return map[string]any{"stream_url": streamURL}, nil
+}
+
 func formatFFmpegTimestamp(sec float64) string {
 	total := int64(sec * 1000)
 	h := total / 3600000

@@ -20,9 +20,10 @@ var (
 
 // AllowedCommands is the strict command whitelist. Anything outside this map is rejected.
 var AllowedCommands = map[string]bool{
-	"ping":          true,
-	"info":          true,
-	"download":      true,
+	"ping":           true,
+	"info":           true,
+	"preview_stream": true,
+	"download":       true,
 	"cancel":        true,
 	"list_jobs":     true,
 	"choose_folder": true,

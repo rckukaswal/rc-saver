@@ -44,6 +44,7 @@ Final reply:
 | `choose_file` | Opens OS native file picker; returns opaque `file_id` + basename |
 | `open_folder` | Opens a registered `folder_id` in the OS file manager |
 | `info` | Fetches video/playlist metadata via `yt-dlp --dump-single-json --flat-playlist` |
+| `preview_stream` | Resolves a direct progressive `http(s)` preview stream URL for native in-panel `<video>` playback |
 | `download` | Downloads media or processes a local `file_id` with streaming progress |
 | `cancel` | Cancels a running job by `job_id` |
 | `list_jobs` | Returns snapshots of active running jobs |
