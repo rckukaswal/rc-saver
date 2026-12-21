@@ -2,6 +2,14 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.0.2] - 2026-12-21
+
+### Fixed
+- Streamed live `ffmpeg` stderr progress (splitting on `\r` and `\n`) during trimmed clip downloads (`--download-sections`) so percentage, speed, and elapsed/total time update in real time.
+- Added fallback parsing for plain `[download] XX.X%` lines and immediate `Preparing...` / `Trimming...` stage feedback.
+- Added left-click pointer-capture dragging on the video seek bar (`#sw`) for smooth scrubbing forward and backward.
+- Prevented the `Open folder` button from wrapping onto two lines.
+
 ## [1.0.1] - 2026-12-21
 
 ### Fixed

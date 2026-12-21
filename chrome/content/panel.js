@@ -1438,13 +1438,30 @@
     sw.appendChild(el("div", { id: "ph", style: `left:${pc(state.cur)}` }));
 
     sw.addEventListener("pointerdown", (ev) => {
-      if (ev.target.closest('[role="slider"]')) return;
-      const r = sw.getBoundingClientRect();
-      const sec = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * D;
-      state.cur = sec;
-      const pv = activePreviewVideo();
-      if (pv) pv.currentTime = sec;
-      updatePlaybackBarDOM();
+      if (ev.button !== 0 || ev.target.closest('[role="slider"]')) return;
+      ev.preventDefault();
+      state.draggingTrim = true;
+      sw.setPointerCapture(ev.pointerId);
+      const seekAt = (clientX) => {
+        const r = sw.getBoundingClientRect();
+        if (!r.width) return;
+        const sec = Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * D;
+        state.cur = sec;
+        const pv = activePreviewVideo();
+        if (pv) pv.currentTime = sec;
+        updatePlaybackBarDOM();
+      };
+      seekAt(ev.clientX);
+      const onMove = (me) => seekAt(me.clientX);
+      const onUp = () => {
+        state.draggingTrim = false;
+        sw.removeEventListener("pointermove", onMove);
+        sw.removeEventListener("pointerup", onUp);
+        sw.removeEventListener("pointercancel", onUp);
+      };
+      sw.addEventListener("pointermove", onMove);
+      sw.addEventListener("pointerup", onUp);
+      sw.addEventListener("pointercancel", onUp);
     });
 
     if (state.trimOpen) {
@@ -2339,12 +2356,17 @@
       if (msg.event === "progress" && msg.data) {
         if (!state.activeJobId || msg.id === state.activeJobId || msg.data.id === state.activeJobId) {
           const d = msg.data;
-          state.progressPct = Number(d.percent) || state.progressPct;
+          if (typeof d.percent === "number" && isFinite(d.percent)) {
+            state.progressPct = d.percent;
+          }
           const parts = [];
+          const pctInt = Math.round(state.progressPct);
           const stageLabel = {
             starting: "Starting...",
-            downloading: `Downloading ${Math.round(state.progressPct)}%`,
-            processing: "Processing...",
+            preparing: "Preparing...",
+            downloading: `Downloading ${pctInt}%`,
+            trimming: `Trimming ${pctInt}%`,
+            processing: `Processing ${pctInt}%`,
             merging: "Merging video + audio...",
             extracting: "Extracting audio...",
             finishing: "Embedding metadata...",
@@ -2352,7 +2374,7 @@
           }[d.stage] || d.stage || "Working...";
           parts.push(stageLabel);
           if (d.speed) parts.push(d.speed);
-          if (d.eta) parts.push(`ETA ${d.eta}`);
+          if (d.eta) parts.push(d.eta.includes("/") ? d.eta : `ETA ${d.eta}`);
           if (d.size) parts.push(d.size);
           state.statusText = parts.join(" · ");
           state.statusKind = "";

@@ -259,3 +259,16 @@ func TestBuildYTDLPArgsSafety(t *testing.T) {
 		t.Fatalf("expected '--' separator immediately before URL, got: %v", args[len(args)-2:])
 	}
 }
+
+func TestFFmpegAndYTDLPProgressParsers(t *testing.T) {
+	secs, ok := parseFFmpegSeconds("frame=  420 fps= 60 q=-1.0 size=    4096KiB time=00:01:23.45 bitrate= 402.1kbits/s speed=4.20x")
+	if !ok || secs < 83.4 || secs > 83.5 {
+		t.Fatalf("unexpected ffmpeg time parse: ok=%v secs=%v", ok, secs)
+	}
+	if _, ok := parseFFmpegSeconds("no timestamp here"); ok {
+		t.Fatal("expected false for non-progress line")
+	}
+	if m := reYTPct.FindStringSubmatch("[download]  47.8% of ~  25.32MiB at    3.45MiB/s ETA 00:04"); len(m) != 2 || m[1] != "47.8" {
+		t.Fatalf("unexpected yt-dlp percent match: %v", m)
+	}
+}

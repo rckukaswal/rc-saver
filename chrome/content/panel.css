@@ -788,7 +788,11 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 20px;
+  min-height: 24px;
+}
+.st-row button {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 #st {
   margin: 0;

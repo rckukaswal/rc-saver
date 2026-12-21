@@ -10,11 +10,49 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
+
+var (
+	reFFTime   = regexp.MustCompile(`time=(\d+):(\d+):(\d+(?:\.\d+)?)`)
+	reFFSpeed  = regexp.MustCompile(`speed=\s*([^\s]+)`)
+	reFFSize   = regexp.MustCompile(`(?:size|Lsize)=\s*([^\s]+)`)
+	reYTPct    = regexp.MustCompile(`\[download\]\s+(\d+(?:\.\d+)?)%`)
+	reYTSpeed  = regexp.MustCompile(`at\s+([^\s]+/s)`)
+	reYTETA    = regexp.MustCompile(`ETA\s+(\d+:\d+(?::\d+)?)`)
+	reYTSize   = regexp.MustCompile(`of\s+~?([^\s]+)`)
+)
+
+// scanLinesCR splits on both '\n' and '\r' so ffmpeg carriage-return progress updates arrive immediately.
+func scanLinesCR(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	if atEOF && len(data) == 0 {
+		return 0, nil, nil
+	}
+	for i := 0; i < len(data); i++ {
+		if data[i] == '\n' || data[i] == '\r' {
+			return i + 1, data[:i], nil
+		}
+	}
+	if atEOF {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
+}
+
+func parseFFmpegSeconds(line string) (float64, bool) {
+	m := reFFTime.FindStringSubmatch(line)
+	if len(m) != 4 {
+		return 0, false
+	}
+	h, _ := strconv.ParseFloat(m[1], 64)
+	min, _ := strconv.ParseFloat(m[2], 64)
+	s, _ := strconv.ParseFloat(m[3], 64)
+	return h*3600 + min*60 + s, true
+}
 
 type InfoArgs struct {
 	URL     string        `json:"url"`
@@ -442,20 +480,109 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 	if err != nil {
 		return nil, err
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
 
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 
-	lastEmit := time.Time{}
+	// Tell UI immediately that yt-dlp started resolving formats.
+	stageInit := "preparing"
+	if args.Trim != nil {
+		stageInit = "trimming"
+	}
+	updateStage(fw, job, stageInit, 2)
+
+	var (
+		emitMu   sync.Mutex
+		lastEmit time.Time
+		errMu    sync.Mutex
+		errLines []string
+	)
+	emitThrottled := func(force bool) {
+		emitMu.Lock()
+		defer emitMu.Unlock()
+		if force || time.Since(lastEmit) >= 160*time.Millisecond {
+			lastEmit = time.Now()
+			_ = fw.Emit(job.snap.ID, "progress", job.Snapshot())
+		}
+	}
+
+	clipDur := 0.0
+	if args.Trim != nil && args.Trim.End > args.Trim.Start {
+		clipDur = args.Trim.End - args.Trim.Start
+	}
+
 	finalFile := ""
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		scErr := bufio.NewScanner(stderrPipe)
+		scErr.Split(scanLinesCR)
+		scErr.Buffer(make([]byte, 32*1024), 256*1024)
+		for scErr.Scan() {
+			line := strings.TrimSpace(scErr.Text())
+			if line == "" {
+				continue
+			}
+			// Parse live ffmpeg progress when --download-sections trims directly via ffmpeg.
+			if secs, ok := parseFFmpegSeconds(line); ok {
+				pct := 0.0
+				etaStr := ""
+				speedStr := ""
+				sizeStr := ""
+				if m := reFFSpeed.FindStringSubmatch(line); len(m) == 2 && m[1] != "N/A" {
+					speedStr = m[1]
+				}
+				if m := reFFSize.FindStringSubmatch(line); len(m) == 2 && m[1] != "N/A" {
+					sizeStr = m[1]
+				}
+				if clipDur > 0 {
+					pct = (secs / clipDur) * 100
+					if pct > 99 {
+						pct = 99
+					}
+					etaStr = fmtMMSSFloat(secs, clipDur)
+				}
+				job.mu.Lock()
+				if clipDur > 0 {
+					job.snap.Percent = pct
+					job.snap.Stage = "trimming"
+				} else {
+					job.snap.Stage = "processing"
+				}
+				job.snap.Speed = speedStr
+				job.snap.ETA = etaStr
+				job.snap.Size = sizeStr
+				job.mu.Unlock()
+				emitThrottled(false)
+				continue
+			}
+			// Keep recent non-progress lines for error reporting.
+			if !strings.HasPrefix(line, "frame=") && !strings.HasPrefix(line, "size=") {
+				errMu.Lock()
+				errLines = append(errLines, line)
+				if len(errLines) > 20 {
+					errLines = errLines[len(errLines)-20:]
+				}
+				errMu.Unlock()
+			}
+		}
+	}()
+
 	sc := bufio.NewScanner(stdout)
+	sc.Split(scanLinesCR)
 	sc.Buffer(make([]byte, 64*1024), 512*1024)
 
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
 		if strings.HasPrefix(line, "RCSAVER|") {
 			parts := strings.Split(line, "|")
 			if len(parts) >= 6 {
@@ -476,12 +603,30 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 				job.snap.Size = size
 				job.snap.Stage = stage
 				job.mu.Unlock()
-
-				if time.Since(lastEmit) >= 180*time.Millisecond || stage == "processing" {
-					lastEmit = time.Now()
-					_ = fw.Emit(job.snap.ID, "progress", job.Snapshot())
-				}
+				emitThrottled(stage == "processing")
 			}
+		} else if m := reYTPct.FindStringSubmatch(line); len(m) == 2 {
+			pct, _ := strconv.ParseFloat(m[1], 64)
+			speed := ""
+			eta := ""
+			size := ""
+			if ms := reYTSpeed.FindStringSubmatch(line); len(ms) == 2 {
+				speed = ms[1]
+			}
+			if me := reYTETA.FindStringSubmatch(line); len(me) == 2 {
+				eta = me[1]
+			}
+			if mz := reYTSize.FindStringSubmatch(line); len(mz) == 2 {
+				size = mz[1]
+			}
+			job.mu.Lock()
+			job.snap.Percent = pct
+			job.snap.Speed = speed
+			job.snap.ETA = eta
+			job.snap.Size = size
+			job.snap.Stage = "downloading"
+			job.mu.Unlock()
+			emitThrottled(false)
 		} else if strings.HasPrefix(line, "RCSAVER_FILE|") {
 			p := strings.TrimPrefix(line, "RCSAVER_FILE|")
 			finalFile = filepath.Base(p)
@@ -494,15 +639,24 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 			updateStage(fw, job, "extracting", 99)
 		} else if strings.Contains(line, "[EmbedThumbnail]") || strings.Contains(line, "[EmbedSubtitle]") {
 			updateStage(fw, job, "finishing", 99)
+		} else if strings.Contains(line, "[download] Destination:") {
+			if args.Trim != nil {
+				updateStage(fw, job, "trimming", 3)
+			} else {
+				updateStage(fw, job, "downloading", 3)
+			}
 		}
 	}
 
+	wg.Wait()
 	waitErr := cmd.Wait()
 	if ctx.Err() != nil {
 		return nil, errors.New("cancelled by user")
 	}
 	if waitErr != nil {
-		msg := firstLine(strings.TrimSpace(stderr.String()))
+		errMu.Lock()
+		msg := firstLine(strings.TrimSpace(strings.Join(errLines, "\n")))
+		errMu.Unlock()
 		if msg == "" {
 			msg = waitErr.Error()
 		}
@@ -514,6 +668,10 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 		"folder_id":    folder.ID,
 		"folder_label": folder.Label,
 	}, nil
+}
+
+func fmtMMSSFloat(cur, total float64) string {
+	return fmt.Sprintf("%02d:%02d/%02d:%02d", int(cur)/60, int(cur)%60, int(total)/60, int(total)%60)
 }
 
 func runLocalFileFFmpeg(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *FrameWriter, job *ActiveJob, args DownloadArgs, kind, ext string, folder FolderEntry) (map[string]any, error) {
