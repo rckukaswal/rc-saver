@@ -191,6 +191,14 @@
     trimStart: 0,
     trimEnd: 0,
     trimAccurate: false,
+    isRadioMix: false,
+    embedOpen: false,
+    lastTabUrl: "",
+    detectedItems: [],
+    syncTimer: null,
+    spaTimer: null,
+    draggingTrim: false,
+    manualUrl: false,
     format: "mp4",
     quality: "best",
     subtitles: false,
@@ -377,24 +385,164 @@
     return total;
   }
 
+  function extractYouTubeId(raw) {
+    try {
+      const u = new URL(raw);
+      const h = u.hostname.toLowerCase();
+      let id = "";
+      if (h === "youtu.be" || h.endsWith(".youtu.be")) {
+        id = u.pathname.replace(/^\/+/, "").split("/")[0];
+      } else if (h.includes("youtube.com")) {
+        if (u.searchParams.get("v")) id = u.searchParams.get("v");
+        else {
+          const m = u.pathname.match(/\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{6,20})/);
+          if (m) id = m[1];
+        }
+      }
+      return /^[a-zA-Z0-9_-]{6,20}$/.test(id) ? id : "";
+    } catch {
+      return "";
+    }
+  }
+
   function classifyUrl(raw) {
     const u = (raw || "").trim();
-    if (!u) return { type: "empty", platform: "" };
-    if (!/^https?:\/\/\S+$/i.test(u)) return { type: "bad", platform: "" };
+    if (!u) return { type: "empty", platform: "", isRadioMix: false };
+    if (!/^https?:\/\/\S+$/i.test(u)) return { type: "bad", platform: "", isRadioMix: false };
     if (/youtube\.com|youtu\.be/i.test(u)) {
-      const hasList = /[?&]list=/i.test(u);
-      const hasVid = /[?&]v=|youtu\.be\/|\/shorts\//i.test(u);
-      if (!hasList && !hasVid) return { type: "bad", platform: "" };
-      return { type: hasList ? "list" : "video", platform: "YouTube" };
+      const listMatch = u.match(/[?&]list=([^&#]+)/i);
+      const listId = listMatch ? listMatch[1] : "";
+      const isRadioMix = /^(RD|UL|WL|LL)/i.test(listId);
+      const hasList = Boolean(listId) && !isRadioMix;
+      const hasVid = /[?&]v=|youtu\.be\/|\/shorts\/|\/live\//i.test(u);
+      if (!hasList && !hasVid) return { type: "bad", platform: "", isRadioMix: false };
+      return { type: hasList ? "list" : "video", platform: "YouTube", isRadioMix };
     }
-    if (/web\.whatsapp\.com/i.test(u)) return { type: "wa", platform: "WhatsApp Web" };
-    if (/(^|\/\/|\.)(x|twitter)\.com/i.test(u)) return { type: "video", platform: "X" };
-    if (/instagram\.com/i.test(u)) return { type: "video", platform: "Instagram" };
-    if (/linkedin\.com/i.test(u)) return { type: "video", platform: "LinkedIn" };
-    if (/facebook\.com|fb\.watch/i.test(u)) return { type: "video", platform: "Facebook" };
-    if (/tiktok\.com/i.test(u)) return { type: "video", platform: "TikTok" };
-    if (/\.(mp4|webm|mkv|mov|m3u8|mp3|m4a)(\?|$)/i.test(u)) return { type: "video", platform: "Direct video link" };
-    return { type: "video", platform: "Other site" };
+    if (/web\.whatsapp\.com/i.test(u)) return { type: "wa", platform: "WhatsApp Web", isRadioMix: false };
+    if (/(^|\/\/|\.)(x|twitter)\.com/i.test(u)) return { type: "video", platform: "X", isRadioMix: false };
+    if (/instagram\.com/i.test(u)) return { type: "video", platform: "Instagram", isRadioMix: false };
+    if (/linkedin\.com/i.test(u)) return { type: "video", platform: "LinkedIn", isRadioMix: false };
+    if (/facebook\.com|fb\.watch/i.test(u)) return { type: "video", platform: "Facebook", isRadioMix: false };
+    if (/tiktok\.com/i.test(u)) return { type: "video", platform: "TikTok", isRadioMix: false };
+    if (/\.(mp4|webm|mkv|mov|m3u8|mp3|m4a)(\?|$)/i.test(u)) return { type: "video", platform: "Direct video link", isRadioMix: false };
+    return { type: "video", platform: "Other site", isRadioMix: false };
+  }
+
+  function scanPageVideos() {
+    if (STANDALONE) return [];
+    const seen = new Set();
+    const out = [];
+    const add = (item) => {
+      if (!item || !item.url || seen.has(item.url)) return;
+      seen.add(item.url);
+      out.push(item);
+    };
+
+    const pageCls = classifyUrl(location.href);
+    const knownVideoPage = (pageCls.type === "video" && pageCls.platform !== "Other site") || pageCls.type === "list" || pageCls.type === "wa";
+    if (knownVideoPage) {
+      const pv = findPageVideo();
+      add({
+        url: location.href,
+        title: (document.title || pageCls.platform).replace(/\s*-\s*YouTube$/i, "").trim(),
+        platform: pageCls.platform,
+        duration: pv && isFinite(pv.duration) && pv.duration > 0 ? pv.duration : 0,
+        playing: Boolean(pv && !pv.paused && !pv.ended),
+        kind: "page",
+      });
+    }
+
+    const metaOg = document.querySelector('meta[property="og:video:secure_url"], meta[property="og:video"]');
+    if (metaOg && metaOg.content && /^https?:\/\//i.test(metaOg.content)) {
+      add({
+        url: metaOg.content,
+        title: (document.title || "Embedded video").trim(),
+        platform: classifyUrl(metaOg.content).platform,
+        duration: 0,
+        playing: false,
+        kind: "og",
+      });
+    }
+
+    const vids = Array.from(document.querySelectorAll("video")).filter((v) => v.clientWidth >= 100 && v.clientHeight >= 60);
+    vids.sort((a, b) => {
+      const ap = !a.paused && !a.ended ? 1 : 0;
+      const bp = !b.paused && !b.ended ? 1 : 0;
+      if (ap !== bp) return bp - ap;
+      return (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight);
+    });
+    vids.forEach((v, idx) => {
+      const srcEl = v.querySelector("source[src]");
+      const rawSrc = v.currentSrc || v.src || (srcEl && srcEl.src) || "";
+      if (!rawSrc || !/^https?:\/\//i.test(rawSrc)) return;
+      const cls = classifyUrl(rawSrc);
+      add({
+        url: rawSrc,
+        title: v.getAttribute("aria-label") || v.title || (document.title ? `${document.title.slice(0, 48)}` : `Video ${idx + 1}`),
+        platform: cls.platform || "Direct video link",
+        duration: isFinite(v.duration) && v.duration > 0 ? v.duration : 0,
+        playing: !v.paused && !v.ended,
+        kind: "dom",
+      });
+    });
+
+    return out.slice(0, 8);
+  }
+
+  function detectPageMedia(force = false) {
+    if (STANDALONE || !/^https?:\/\//i.test(location.href)) return;
+    const urlChanged = location.href !== state.lastTabUrl;
+    state.lastTabUrl = location.href;
+    state.detectedItems = scanPageVideos();
+
+    if (!force && state.manualUrl && !urlChanged) return;
+    if (!force && !urlChanged && state.url) return;
+
+    const pageCls = classifyUrl(location.href);
+    const knownVideoPage = (pageCls.type === "video" && pageCls.platform !== "Other site") || pageCls.type === "list" || pageCls.type === "wa";
+    if (knownVideoPage) {
+      state.manualUrl = false;
+      applyUrl(location.href, "tab");
+      return;
+    }
+    if (state.detectedItems.length === 1 && force) {
+      state.manualUrl = false;
+      applyUrl(state.detectedItems[0].url, "tab");
+      return;
+    }
+    if (state.detectedItems.length === 0 && !state.url) {
+      checkClipboard();
+    }
+    render();
+  }
+
+  function stopWatchers() {
+    if (state.syncTimer) { clearInterval(state.syncTimer); state.syncTimer = null; }
+    if (state.spaTimer) { clearInterval(state.spaTimer); state.spaTimer = null; }
+  }
+
+  function startWatchers() {
+    stopWatchers();
+    if (STANDALONE) return;
+    state.spaTimer = setInterval(() => {
+      if (!state.open) { stopWatchers(); return; }
+      if (location.href !== state.lastTabUrl) {
+        state.manualUrl = false;
+        detectPageMedia(true);
+      }
+    }, 1200);
+    state.syncTimer = setInterval(() => {
+      if (!state.open || state.draggingTrim || state.embedOpen || state.view !== "main") return;
+      const pv = findPageVideo();
+      if (!pv || !isFinite(pv.duration) || pv.duration <= 0) return;
+      if (state.src !== "tab") return;
+      state.cur = pv.currentTime || 0;
+      if (!state.duration && pv.duration > 0) {
+        state.duration = pv.duration;
+        if (!state.trimOpen) state.trimEnd = state.duration;
+      }
+      updatePlaybackBarDOM();
+    }, 350);
   }
 
   function findPageVideo() {
@@ -529,12 +677,14 @@
     const prevSel = preserveFocus ? (shadow.getElementById("rc-url")?.selectionStart ?? raw.length) : null;
     state.url = raw;
     state.src = src;
+    state.manualUrl = (src === "paste" || src === "clip") && Boolean(raw);
     state.localFile = null;
     state.waBlob = null;
     state.info = null;
     state.playlistOpen = false;
     state.playlistSelected = [];
     state.trimOpen = false;
+    state.embedOpen = false;
     state.showUpdateFix = false;
     state.statusText = "Ready";
     state.statusKind = "";
@@ -543,15 +693,22 @@
     const c = classifyUrl(raw);
     state.mediaType = c.type;
     state.platform = c.platform;
+    state.isRadioMix = Boolean(c.isRadioMix);
 
     if (c.type === "wa") {
       state.waBlob = detectWhatsAppStatus();
       state.duration = state.waBlob && state.waBlob.duration ? state.waBlob.duration : 0;
-    } else {
+    } else if (src === "tab") {
       const pv = findPageVideo();
       state.duration = pv && isFinite(pv.duration) && pv.duration > 0 ? pv.duration : 0;
+      state.cur = pv && isFinite(pv.currentTime) ? pv.currentTime : 0;
       state.trimStart = 0;
       state.trimEnd = state.duration;
+    } else {
+      state.duration = 0;
+      state.cur = 0;
+      state.trimStart = 0;
+      state.trimEnd = 0;
     }
 
     if ((c.type === "video" || c.type === "list") && state.helperStatus === "connected") {
@@ -1161,6 +1318,77 @@
     ]);
   }
 
+  function clampTrimLabels() {
+    const sw = shadow.getElementById("sw");
+    const hst = shadow.getElementById("hst");
+    const het = shadow.getElementById("het");
+    if (!sw || !hst || !het || !state.trimOpen) return;
+    const D = state.duration > 0 ? state.duration : 60;
+    const S = Math.max(0, Math.min(state.trimStart, D));
+    const E = Math.max(S, Math.min(state.trimEnd || D, D));
+    const w = sw.offsetWidth;
+    const W = sw.parentNode ? sw.parentNode.offsetWidth : w;
+    if (!w) return;
+    const LW = 72;
+    const P = LW / 2 + 4;
+    const xs = sw.offsetLeft + (S / D) * w;
+    const xe = sw.offsetLeft + (E / D) * w;
+    let cs = xs;
+    let ce = xe;
+    if (ce - cs < LW + 4) {
+      const mid = (xs + xe) / 2;
+      cs = mid - (LW + 4) / 2;
+      ce = mid + (LW + 4) / 2;
+    }
+    cs = Math.max(P, Math.min(cs, W - P));
+    ce = Math.max(P, Math.min(ce, W - P));
+    if (ce - cs < LW + 4) {
+      if (cs <= P) ce = cs + LW + 4;
+      else cs = ce - (LW + 4);
+    }
+    hst.style.transform = `translateX(calc(-50% + ${cs - xs}px))`;
+    het.style.transform = `translateX(calc(-50% + ${ce - xe}px))`;
+  }
+
+  function updatePlaybackBarDOM() {
+    const D = state.duration > 0 ? state.duration : 60;
+    const pl = shadow.getElementById("rc-pl");
+    const ph = shadow.getElementById("ph");
+    const now = shadow.getElementById("rc-now");
+    const p = `${Math.max(0, Math.min(100, (state.cur / D) * 100))}%`;
+    if (pl) pl.style.width = p;
+    if (ph) ph.style.left = p;
+    if (now && state.duration > 0) now.textContent = `${fmtMMSS(state.cur)} / ${fmtMMSS(state.duration)}`;
+  }
+
+  function updateTrimDOM() {
+    const D = state.duration > 0 ? state.duration : 60;
+    const S = Math.max(0, Math.min(state.trimStart, D));
+    const E = Math.max(S, Math.min(state.trimEnd || D, D));
+    const pc = (v) => `${(v / D) * 100}%`;
+    const sel = shadow.getElementById("rc-sel");
+    const hs = shadow.getElementById("hs");
+    const he = shadow.getElementById("he");
+    const hst = shadow.getElementById("hst");
+    const het = shadow.getElementById("het");
+    const badge = shadow.getElementById("rc-badge");
+    const range = shadow.getElementById("rc-trim-range");
+    const dl = shadow.getElementById("dl");
+    if (sel) { sel.style.left = pc(S); sel.style.width = `${((E - S) / D) * 100}%`; }
+    if (hs) { hs.style.left = pc(S); hs.setAttribute("aria-valuenow", String(S)); hs.setAttribute("aria-valuetext", fmtPrecise(S)); }
+    if (he) { he.style.left = pc(E); he.setAttribute("aria-valuenow", String(E)); he.setAttribute("aria-valuetext", fmtPrecise(E)); }
+    if (hst && shadow.activeElement !== hst) hst.value = fmtPrecise(S);
+    if (het && shadow.activeElement !== het) het.value = fmtPrecise(E);
+    if (badge) badge.textContent = `Clip ${fmtPrecise(E - S)}`;
+    if (range) range.textContent = `${fmtPrecise(S)} → ${fmtPrecise(E)}`;
+    if (dl && !state.playlistOpen && state.mediaType !== "wa") {
+      dl.innerHTML = "";
+      dl.appendChild(svgEl("i-dl", "i s"));
+      dl.appendChild(document.createTextNode(`Download clip (${fmtPrecise(E - S)})`));
+    }
+    clampTrimLabels();
+  }
+
   function renderTrimControls() {
     const D = state.duration > 0 ? state.duration : 60;
     const S = Math.max(0, Math.min(state.trimStart, D));
@@ -1168,14 +1396,30 @@
     const pc = (v) => `${(v / D) * 100}%`;
 
     const sw = el("div", { id: "sw" });
-    sw.appendChild(el("div", { class: "track", style: "left:0;right:0;background:rgba(255,255,255,.3)" }));
-    sw.appendChild(el("div", { class: "track", style: `left:0;width:${pc(state.cur)};background:#fff` }));
+    sw.appendChild(el("div", { class: "track", style: "left:0;right:0;background:rgba(255,255,255,.32)" }));
+    sw.appendChild(el("div", { id: "rc-pl", class: "track", style: `left:0;width:${pc(state.cur)};background:#fff` }));
 
     if (state.trimOpen) {
-      sw.appendChild(el("div", { class: "track", style: `left:${pc(S)};width:${((E - S) / D) * 100}%;background:var(--acc)` }));
+      sw.appendChild(el("div", { id: "rc-sel", class: "track", style: `left:${pc(S)};width:${((E - S) / D) * 100}%;background:var(--acc)` }));
+    }
+    sw.appendChild(el("div", { id: "ph", style: `left:${pc(state.cur)}` }));
 
+    sw.addEventListener("pointerdown", (ev) => {
+      if (ev.target.closest('[role="slider"]')) return;
+      const r = sw.getBoundingClientRect();
+      const sec = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * D;
+      state.cur = sec;
+      const pv = state.src === "tab" ? findPageVideo() : null;
+      if (pv) pv.currentTime = sec;
+      updatePlaybackBarDOM();
+    });
+
+    if (state.trimOpen) {
       const makeHandle = (which, val, label) => {
+        const inputId = which === "s" ? "hst" : "het";
+        const handleId = which === "s" ? "hs" : "he";
         const input = el("input", {
+          id: inputId,
           type: "text",
           class: "tt",
           value: fmtPrecise(val),
@@ -1187,25 +1431,29 @@
             if (e.key === "Enter") {
               const parsed = parseTime(e.target.value);
               if (!isNaN(parsed)) {
-                if (which === "s") state.trimStart = Math.max(0, Math.min(parsed, E - 0.1));
-                else state.trimEnd = Math.min(D, Math.max(parsed, S + 0.1));
+                if (which === "s") state.trimStart = Math.max(0, Math.min(parsed, state.trimEnd - 0.1));
+                else state.trimEnd = Math.min(D, Math.max(parsed, state.trimStart + 0.1));
               }
-              render();
+              updateTrimDOM();
+              e.target.blur();
             } else if (e.key === "Escape") {
-              e.target.value = fmtPrecise(val);
+              e.target.value = fmtPrecise(which === "s" ? state.trimStart : state.trimEnd);
               e.target.blur();
             }
           },
           onblur: (e) => {
             const parsed = parseTime(e.target.value);
             if (!isNaN(parsed)) {
-              if (which === "s") state.trimStart = Math.max(0, Math.min(parsed, E - 0.1));
-              else state.trimEnd = Math.min(D, Math.max(parsed, S + 0.1));
-              render();
+              if (which === "s") state.trimStart = Math.max(0, Math.min(parsed, state.trimEnd - 0.1));
+              else state.trimEnd = Math.min(D, Math.max(parsed, state.trimStart + 0.1));
+              updateTrimDOM();
+            } else {
+              e.target.value = fmtPrecise(which === "s" ? state.trimStart : state.trimEnd);
             }
           },
         });
         const h = el("div", {
+          id: handleId,
           role: "slider",
           tabindex: "0",
           "aria-label": label,
@@ -1219,13 +1467,13 @@
             if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
               e.preventDefault();
               if (which === "s") state.trimStart = Math.max(0, state.trimStart - step);
-              else state.trimEnd = Math.max(S + 0.1, state.trimEnd - step);
-              render();
+              else state.trimEnd = Math.max(state.trimStart + 0.1, state.trimEnd - step);
+              updateTrimDOM();
             } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
               e.preventDefault();
-              if (which === "s") state.trimStart = Math.min(E - 0.1, state.trimStart + step);
+              if (which === "s") state.trimStart = Math.min(state.trimEnd - 0.1, state.trimStart + step);
               else state.trimEnd = Math.min(D, state.trimEnd + step);
-              render();
+              updateTrimDOM();
             }
           },
         }, [el("b"), input]);
@@ -1233,15 +1481,20 @@
         h.addEventListener("pointerdown", (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
+          state.draggingTrim = true;
           h.setPointerCapture(ev.pointerId);
           const onMove = (me) => {
             const r = sw.getBoundingClientRect();
             const sec = Math.max(0, Math.min(1, (me.clientX - r.left) / r.width)) * D;
-            if (which === "s") state.trimStart = Math.max(0, Math.min(Math.round(sec * 100) / 100, E - 0.1));
-            else state.trimEnd = Math.min(D, Math.max(Math.round(sec * 100) / 100, S + 0.1));
-            render();
+            if (which === "s") {
+              state.trimStart = Math.max(0, Math.min(Math.round(sec * 100) / 100, state.trimEnd - 0.1));
+            } else {
+              state.trimEnd = Math.min(D, Math.max(Math.round(sec * 100) / 100, state.trimStart + 0.1));
+            }
+            updateTrimDOM();
           };
           const onUp = () => {
+            state.draggingTrim = false;
             h.removeEventListener("pointermove", onMove);
             h.removeEventListener("pointerup", onUp);
           };
@@ -1262,6 +1515,7 @@
     const kind = kindOfFormat(state.format);
     const hasList = state.mediaType === "list" && state.info && Array.isArray(state.info.entries) && state.info.entries.length > 0;
     const isDirectVideo = state.mediaType === "video" && state.platform === "Direct video link" && /\.(mp4|webm|mov)(\?|$)/i.test(state.url);
+    const ytId = state.platform === "YouTube" ? extractYouTubeId(state.url) : "";
     const title = state.localFile
       ? state.localFile.name
       : (state.info && state.info.title) || (state.mediaType === "wa" ? "Status video" : `${state.platform || "Video"}`);
@@ -1272,69 +1526,103 @@
       ? `Clip ${fmtPrecise(state.trimEnd - state.trimStart)}`
       : `Full ${kind}`;
 
+    const playOrPreview = () => {
+      if (ytId) {
+        state.embedOpen = true;
+        render();
+        return;
+      }
+      const pv = findPageVideo();
+      if (pv) {
+        if (state.trimOpen) pv.currentTime = state.trimStart;
+        if (pv.paused) pv.play().catch(() => {});
+        else pv.pause();
+      }
+    };
+
     const vidChildren = [];
     if (isDirectVideo) {
-      vidChildren.push(el("video", { class: "preview", src: state.url, controls: false, muted: false }));
-    } else if (state.info && state.info.thumbnail) {
-      vidChildren.push(el("img", { class: "thumb", src: state.info.thumbnail, alt: "" }));
-    }
-    vidChildren.push(el("span", { class: "tag", style: "left:10px;top:10px", text: state.mediaType === "file" ? "Local file" : state.platform }));
-    vidChildren.push(el("span", { class: "tag", style: "right:10px;top:10px;background:var(--acc)", text: badgeText }));
-
-    if (!isDirectVideo) {
+      vidChildren.push(el("video", { class: "preview", src: state.url, controls: true, playsinline: true }));
+    } else if (ytId && state.embedOpen) {
+      const startSec = state.trimOpen ? Math.floor(Math.max(0, state.trimStart)) : Math.floor(Math.max(0, state.cur));
+      const endPart = state.trimOpen && state.trimEnd > state.trimStart ? `&end=${Math.ceil(state.trimEnd)}` : "";
+      const embedSrc = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&start=${startSec}${endPart}`;
+      vidChildren.push(el("iframe", {
+        class: "embed",
+        src: embedSrc,
+        title: title,
+        allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
+        allowfullscreen: true,
+      }));
+      vidChildren.push(el("button", {
+        id: "embedClose",
+        type: "button",
+        onclick: () => { state.embedOpen = false; render(); },
+      }, "Close player"));
+    } else {
+      if (state.info && state.info.thumbnail) {
+        vidChildren.push(el("img", { class: "thumb", src: state.info.thumbnail, alt: "" }));
+      }
+      vidChildren.push(el("span", { class: "tag", style: "left:10px;top:10px", text: state.mediaType === "file" ? "Local file" : state.platform }));
+      vidChildren.push(el("span", { id: "rc-badge", class: "tag", style: "right:10px;top:10px;background:var(--acc)", text: badgeText }));
       vidChildren.push(el("button", {
         id: "big",
-        "aria-label": "Preview clip on page",
-        title: "Play / seek active video on page",
-        onclick: () => {
-          const pv = findPageVideo();
-          if (!pv) return;
-          if (state.trimOpen) pv.currentTime = state.trimStart;
-          if (pv.paused) pv.play().catch(() => {});
-          else pv.pause();
-        },
+        "aria-label": ytId ? "Play preview inside panel" : "Play on page",
+        title: ytId ? "Play video inside RC Saver" : "Play / seek active video on page",
+        onclick: playOrPreview,
       }, svgEl("i-play", "i")));
-    }
 
-    const ctl = el("div", { class: "ctl" }, [
-      state.duration > 0 ? renderTrimControls() : null,
-      el("div", { class: "row", style: "margin-top:2px" }, [
-        el("span", { style: "font-size:12px;color:#e3e7ee", text: state.duration > 0 ? `${fmtMMSS(state.cur)} / ${fmtMMSS(state.duration)}` : (state.mediaType === "wa" ? (state.waBlob ? "Status detected" : "Play status on page") : "Ready") }),
-        el("span", { style: "flex:1" }),
-        hasList ? el("button", {
-          style: "height:28px;padding:0 9px;font-size:12px",
-          onclick: () => { state.playlistOpen = true; render(); },
-        }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
-        el("button", {
-          class: `ic ${state.trimOpen ? "on" : ""}`,
-          "aria-label": "Trim clip",
-          title: "Trim clip (turn off = full video)",
-          "aria-expanded": state.trimOpen ? "true" : "false",
-          onclick: () => {
-            state.trimOpen = !state.trimOpen;
-            if (state.trimOpen && state.trimEnd <= state.trimStart) {
-              state.trimStart = 0;
-              state.trimEnd = state.duration > 0 ? state.duration : 60;
-            }
-            render();
-          },
-        }, svgEl("i-cut", "i s")),
-      ]),
-    ]);
-    vidChildren.push(ctl);
+      const ctl = el("div", { class: "ctl" }, [
+        state.duration > 0 ? renderTrimControls() : null,
+        el("div", { class: "row", style: "margin-top:2px" }, [
+          el("button", {
+            class: "ic",
+            "aria-label": ytId ? "Play preview" : "Play or pause",
+            onclick: playOrPreview,
+          }, svgEl("i-play", "i s")),
+          el("span", { id: "rc-now", style: "font-size:12px;color:#e3e7ee;font-variant-numeric:tabular-nums", text: state.duration > 0 ? `${fmtMMSS(state.cur)} / ${fmtMMSS(state.duration)}` : (state.mediaType === "wa" ? (state.waBlob ? "Status detected" : "Play status on page") : "Ready") }),
+          el("span", { style: "flex:1" }),
+          state.trimOpen && ytId ? el("button", {
+            class: "sm",
+            title: "Preview trimmed clip in player",
+            onclick: () => { state.embedOpen = true; render(); },
+          }, [svgEl("i-play", "i s"), "Preview"]) : null,
+          hasList ? el("button", {
+            style: "height:28px;padding:0 9px;font-size:12px",
+            onclick: () => { state.playlistOpen = true; render(); },
+          }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
+          el("button", {
+            class: `ic ${state.trimOpen ? "on" : ""}`,
+            "aria-label": "Trim clip",
+            title: "Trim clip (turn off = full video)",
+            "aria-expanded": state.trimOpen ? "true" : "false",
+            onclick: () => {
+              state.trimOpen = !state.trimOpen;
+              state.embedOpen = false;
+              if (state.trimOpen && state.trimEnd <= state.trimStart) {
+                state.trimStart = 0;
+                state.trimEnd = state.duration > 0 ? state.duration : 60;
+              }
+              render();
+            },
+          }, svgEl("i-cut", "i s")),
+        ]),
+      ]);
+      vidChildren.push(ctl);
+    }
 
     const trimRow = state.trimOpen ? el("div", { class: "trim-bar" }, [
       el("div", { class: "row" }, [
-        el("span", { text: `${fmtPrecise(state.trimStart)} → ${fmtPrecise(state.trimEnd)}` }),
+        el("span", { id: "rc-trim-range", style: "font-variant-numeric:tabular-nums", text: `${fmtPrecise(state.trimStart)} → ${fmtPrecise(state.trimEnd)}` }),
         !STANDALONE ? el("button", {
           class: "sm",
           title: "Capture start time from page video",
           onclick: () => {
             const pv = findPageVideo();
             if (pv) {
-              state.trimStart = Math.max(0, Math.min(pv.currentTime, state.trimEnd - 0.1));
               if (!state.duration && isFinite(pv.duration)) state.duration = pv.duration;
-              render();
+              state.trimStart = Math.max(0, Math.min(pv.currentTime, (state.trimEnd || pv.duration) - 0.1));
+              updateTrimDOM();
             }
           },
         }, "Set start") : null,
@@ -1346,7 +1634,7 @@
             if (pv) {
               if (!state.duration && isFinite(pv.duration)) state.duration = pv.duration;
               state.trimEnd = Math.max(state.trimStart + 0.1, pv.currentTime);
-              render();
+              updateTrimDOM();
             }
           },
         }, "Set end") : null,
@@ -1409,6 +1697,13 @@
           }
         },
       }, [svgEl("i-clip", "i s"), "Paste"]),
+      !STANDALONE ? el("button", {
+        class: "ic",
+        style: "height:36px;width:36px;background:var(--neu)",
+        "aria-label": "Detect video on this page",
+        title: "Detect video on this page",
+        onclick: () => detectPageMedia(true),
+      }, svgEl("i-ref", "i s")) : null,
       el("button", {
         class: "ic",
         style: "height:36px;width:36px;background:var(--neu)",
@@ -1427,11 +1722,39 @@
     } else if (state.mediaType === "video" || state.mediaType === "list") {
       const [iconId, iconCls] = SITE_ICONS[state.platform] || ["i-globe", ""];
       const srcDesc = { tab: "Detected from current tab", clip: "From clipboard", paste: "Pasted link" }[state.src] || "";
+      const extra = state.mediaType === "list"
+        ? " · Playlist detected"
+        : (state.isRadioMix ? " · Radio mix (current video)" : "");
       srcNote = el("p", { class: "note" }, [
         svgEl(iconId, `i s ${iconCls}`),
-        `${state.platform} · ${srcDesc}${state.mediaType === "list" ? " · Playlist detected" : ""}`,
+        `${state.platform} · ${srcDesc}${extra}`,
       ]);
     }
+
+    const detectedChooser = (showEmpty && state.detectedItems.length > 0) ? el("div", { class: "detected-box" }, [
+      el("p", { class: "sh", style: "margin-bottom:4px", text: `Detected on this page (${state.detectedItems.length})` }),
+      ...state.detectedItems.map((it) => {
+        const [icId, icCls] = SITE_ICONS[it.platform] || ["i-globe", ""];
+        return el("div", { class: "detected-item" }, [
+          svgEl(icId, `i s ${icCls}`),
+          el("div", { class: "detected-meta" }, [
+            el("b", { text: it.title || it.url, title: it.url }),
+            el("small", {}, [
+              it.playing ? el("span", { class: "live-tag", text: "Playing" }) : null,
+              el("span", { text: it.platform }),
+              it.duration > 0 ? el("span", { text: fmtMMSS(it.duration) }) : null,
+            ]),
+          ]),
+          el("button", {
+            class: "sm pri",
+            onclick: () => {
+              state.manualUrl = false;
+              applyUrl(it.url, "tab");
+            },
+          }, "Use"),
+        ]);
+      }),
+    ]) : null;
 
     const cbBanner = state.clipboardCandidate && !state.url ? el("div", { id: "cb" }, [
       el("span", {}, [
@@ -1500,6 +1823,7 @@
       cbBanner,
       urlRow,
       srcNote,
+      detectedChooser,
       showEmpty ? renderSupportedSites() : el("div", {}, [
         state.playlistOpen ? renderPlaylistCard() : renderSingleCard(),
         state.mediaType !== "wa" ? el("div", { class: "grid3" }, [
@@ -1864,26 +2188,32 @@
     if (state.view === "settings") {
       panel.appendChild(el("div", { class: "ver", text: `RC Saver version ${APP_VERSION}` }));
     }
+    if (state.trimOpen && state.view === "main" && state.helperStatus === "connected") {
+      requestAnimationFrame(clampTrimLabels);
+    }
   }
 
   async function setOpen(on) {
     state.open = on;
     if (on) {
       render();
-      if (!STANDALONE && !state.url && /^https?:\/\//i.test(location.href)) {
-        const c = classifyUrl(location.href);
-        if (c.type === "video" || c.type === "list" || c.type === "wa") {
-          applyUrl(location.href, "tab");
-        } else {
-          checkClipboard();
-        }
+      if (!STANDALONE) {
+        detectPageMedia(false);
+        startWatchers();
       }
       const res = await bgSend({ type: "RC_PROBE" });
       if (res.ok) applyHelperState(res.state);
     } else {
+      state.embedOpen = false;
       stopPolling();
+      stopWatchers();
       render();
     }
+  }
+
+  if (!STANDALONE) {
+    window.addEventListener("popstate", () => { if (state.open) detectPageMedia(true); });
+    document.addEventListener("yt-navigate-finish", () => { if (state.open) detectPageMedia(true); });
   }
 
   // Receive background events
