@@ -193,6 +193,8 @@
     trimAccurate: false,
     isRadioMix: false,
     embedOpen: false,
+    previewClipActive: false,
+    pagePlaying: false,
     lastTabUrl: "",
     detectedItems: [],
     syncTimer: null,
@@ -537,12 +539,18 @@
       if (!pv || !isFinite(pv.duration) || pv.duration <= 0) return;
       if (state.src !== "tab") return;
       state.cur = pv.currentTime || 0;
+      state.pagePlaying = !pv.paused && !pv.ended;
+      if (state.previewClipActive && state.trimOpen && state.trimEnd > state.trimStart && state.cur >= state.trimEnd) {
+        pv.pause();
+        state.previewClipActive = false;
+        state.pagePlaying = false;
+      }
       if (!state.duration && pv.duration > 0) {
         state.duration = pv.duration;
         if (!state.trimOpen) state.trimEnd = state.duration;
       }
       updatePlaybackBarDOM();
-    }, 350);
+    }, 250);
   }
 
   function findPageVideo() {
@@ -1355,10 +1363,15 @@
     const pl = shadow.getElementById("rc-pl");
     const ph = shadow.getElementById("ph");
     const now = shadow.getElementById("rc-now");
+    const bigUse = shadow.querySelector("#big use");
+    const ppUse = shadow.querySelector("#rc-pp use");
     const p = `${Math.max(0, Math.min(100, (state.cur / D) * 100))}%`;
     if (pl) pl.style.width = p;
     if (ph) ph.style.left = p;
     if (now && state.duration > 0) now.textContent = `${fmtMMSS(state.cur)} / ${fmtMMSS(state.duration)}`;
+    const iconRef = state.pagePlaying ? "#i-pause" : "#i-play";
+    if (bigUse) bigUse.setAttribute("href", iconRef);
+    if (ppUse) ppUse.setAttribute("href", iconRef);
   }
 
   function updateTrimDOM() {
@@ -1516,9 +1529,12 @@
     const hasList = state.mediaType === "list" && state.info && Array.isArray(state.info.entries) && state.info.entries.length > 0;
     const isDirectVideo = state.mediaType === "video" && state.platform === "Direct video link" && /\.(mp4|webm|mov)(\?|$)/i.test(state.url);
     const ytId = state.platform === "YouTube" ? extractYouTubeId(state.url) : "";
+    const pageTabTitle = (!STANDALONE && state.src === "tab" && document.title)
+      ? document.title.replace(/\s*-\s*YouTube$/i, "").trim()
+      : "";
     const title = state.localFile
       ? state.localFile.name
-      : (state.info && state.info.title) || (state.mediaType === "wa" ? "Status video" : `${state.platform || "Video"}`);
+      : (state.info && state.info.title) || pageTabTitle || (state.mediaType === "wa" ? "Status video" : `${state.platform || "Video"}`);
     const subtitle = state.localFile
       ? "Local file"
       : (state.info && state.info.uploader) || (state.duration > 0 ? fmtMMSS(state.duration) : state.platform);
@@ -1526,31 +1542,50 @@
       ? `Clip ${fmtPrecise(state.trimEnd - state.trimStart)}`
       : `Full ${kind}`;
 
-    const playOrPreview = () => {
+    const pageVideo = (!STANDALONE && state.src === "tab") ? findPageVideo() : null;
+    const useTabPlayer = Boolean(pageVideo);
+
+    const playOrPreview = (previewOnlyClip = false) => {
+      // Best path: control the live <video> already playing on the tab (zero Error 152 / embed blocks!).
+      const pv = (!STANDALONE && state.src === "tab") ? findPageVideo() : null;
+      if (pv) {
+        if (previewOnlyClip && state.trimOpen && state.trimEnd > state.trimStart) {
+          pv.currentTime = state.trimStart;
+          state.previewClipActive = true;
+          pv.play().catch(() => {});
+          state.pagePlaying = true;
+        } else {
+          state.previewClipActive = false;
+          if (pv.paused) {
+            pv.play().catch(() => {});
+            state.pagePlaying = true;
+          } else {
+            pv.pause();
+            state.pagePlaying = false;
+          }
+        }
+        updatePlaybackBarDOM();
+        return;
+      }
+      // Fallback for pasted links / standalone mode: open YouTube embed inside panel.
       if (ytId) {
         state.embedOpen = true;
         render();
-        return;
-      }
-      const pv = findPageVideo();
-      if (pv) {
-        if (state.trimOpen) pv.currentTime = state.trimStart;
-        if (pv.paused) pv.play().catch(() => {});
-        else pv.pause();
       }
     };
 
     const vidChildren = [];
     if (isDirectVideo) {
       vidChildren.push(el("video", { class: "preview", src: state.url, controls: true, playsinline: true }));
-    } else if (ytId && state.embedOpen) {
+    } else if (ytId && state.embedOpen && !useTabPlayer) {
       const startSec = state.trimOpen ? Math.floor(Math.max(0, state.trimStart)) : Math.floor(Math.max(0, state.cur));
       const endPart = state.trimOpen && state.trimEnd > state.trimStart ? `&end=${Math.ceil(state.trimEnd)}` : "";
-      const embedSrc = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&start=${startSec}${endPart}`;
+      const embedSrc = `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&start=${startSec}${endPart}`;
       vidChildren.push(el("iframe", {
         class: "embed",
         src: embedSrc,
         title: title,
+        referrerpolicy: "strict-origin-when-cross-origin",
         allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
         allowfullscreen: true,
       }));
@@ -1567,26 +1602,27 @@
       vidChildren.push(el("span", { id: "rc-badge", class: "tag", style: "right:10px;top:10px;background:var(--acc)", text: badgeText }));
       vidChildren.push(el("button", {
         id: "big",
-        "aria-label": ytId ? "Play preview inside panel" : "Play on page",
-        title: ytId ? "Play video inside RC Saver" : "Play / seek active video on page",
-        onclick: playOrPreview,
-      }, svgEl("i-play", "i")));
+        "aria-label": useTabPlayer ? (state.pagePlaying ? "Pause video on page" : "Play video on page") : (ytId ? "Play preview inside panel" : "Play"),
+        title: useTabPlayer ? "Play / pause live tab video (no embed errors)" : "Play preview inside RC Saver",
+        onclick: () => playOrPreview(false),
+      }, svgEl(state.pagePlaying ? "i-pause" : "i-play", "i")));
 
       const ctl = el("div", { class: "ctl" }, [
         state.duration > 0 ? renderTrimControls() : null,
         el("div", { class: "row", style: "margin-top:2px" }, [
           el("button", {
+            id: "rc-pp",
             class: "ic",
-            "aria-label": ytId ? "Play preview" : "Play or pause",
-            onclick: playOrPreview,
-          }, svgEl("i-play", "i s")),
+            "aria-label": "Play or pause",
+            onclick: () => playOrPreview(false),
+          }, svgEl(state.pagePlaying ? "i-pause" : "i-play", "i s")),
           el("span", { id: "rc-now", style: "font-size:12px;color:#e3e7ee;font-variant-numeric:tabular-nums", text: state.duration > 0 ? `${fmtMMSS(state.cur)} / ${fmtMMSS(state.duration)}` : (state.mediaType === "wa" ? (state.waBlob ? "Status detected" : "Play status on page") : "Ready") }),
           el("span", { style: "flex:1" }),
-          state.trimOpen && ytId ? el("button", {
+          state.trimOpen && (useTabPlayer || ytId) ? el("button", {
             class: "sm",
-            title: "Preview trimmed clip in player",
-            onclick: () => { state.embedOpen = true; render(); },
-          }, [svgEl("i-play", "i s"), "Preview"]) : null,
+            title: useTabPlayer ? "Play only trimmed range on page (auto-pauses at end)" : "Preview trimmed clip in player",
+            onclick: () => playOrPreview(true),
+          }, [svgEl("i-play", "i s"), "Preview clip"]) : null,
           hasList ? el("button", {
             style: "height:28px;padding:0 9px;font-size:12px",
             onclick: () => { state.playlistOpen = true; render(); },
@@ -1599,6 +1635,7 @@
             onclick: () => {
               state.trimOpen = !state.trimOpen;
               state.embedOpen = false;
+              state.previewClipActive = false;
               if (state.trimOpen && state.trimEnd <= state.trimStart) {
                 state.trimStart = 0;
                 state.trimEnd = state.duration > 0 ? state.duration : 60;
