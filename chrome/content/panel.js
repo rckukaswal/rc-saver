@@ -213,6 +213,8 @@
     playlistView: "list",
     playlistSelected: [],
     activeJobId: null,
+    jobs: [],
+    parallelCount: 3,
     downloading: false,
     progressPct: 0,
     statusText: "Ready",
@@ -257,7 +259,8 @@
       else if (k === "style") node.setAttribute("style", v);
       else node.setAttribute(k, v === true ? "" : String(v));
     }
-    for (const ch of (Array.isArray(children) ? children : [children])) {
+    const flat = Array.isArray(children) ? children.flat(Infinity) : [children];
+    for (const ch of flat) {
       if (ch === undefined || ch === null || ch === false) continue;
       node.appendChild(typeof ch === "string" ? document.createTextNode(ch) : ch);
     }
@@ -837,7 +840,7 @@
         render();
         return;
       }
-      await runSequentialPlaylist(chosen);
+      await startParallelPlaylist(chosen);
       return;
     }
 
@@ -849,136 +852,257 @@
     });
   }
 
-  async function runSequentialPlaylist(entries) {
-    state.downloading = true;
-    state.showUpdateFix = false;
-    state.statusKind = "";
-    ensureKeepalive(true);
+  function formatProgressLine(d, fallbackPct) {
+    const pctVal = (typeof d.percent === "number" && isFinite(d.percent)) ? d.percent : (fallbackPct || 0);
+    const pctInt = Math.round(pctVal);
+    const streamPrefix = d.stream_index >= 2 ? "Audio 2/2" : (d.stream_index === 1 ? "Video 1/2" : "Downloading");
+    const stageLabel = {
+      starting: "Starting...",
+      preparing: "Preparing...",
+      queued: "Queued — waiting for slot...",
+      downloading: `${streamPrefix} ${pctInt}%`,
+      trimming: `Trimming ${pctInt}%`,
+      processing: `Processing ${pctInt}%`,
+      merging: "Merging video + audio...",
+      extracting: "Extracting audio...",
+      finishing: "Embedding metadata...",
+      done: "Done",
+    }[d.stage] || d.stage || "Working...";
 
-    let done = 0;
-    let failed = 0;
-    for (let i = 0; i < entries.length; i++) {
-      if (!state.downloading) break; // user hit Cancel
-      const entry = entries[i];
-      const itemUrl = entry.url && /^https?:\/\//i.test(entry.url)
-        ? entry.url
-        : (entry.id ? `https://www.youtube.com/watch?v=${entry.id}` : state.url);
-      state.statusText = `Queue ${i + 1}/${entries.length}: ${entry.title}`;
-      state.progressPct = 0;
-      renderStatusOnly();
-      const ok = await runSingleDownload({ url: itemUrl, title: entry.title, keepQueueFlag: true });
-      if (ok) done += 1;
-      else failed += 1;
-    }
-
-    state.downloading = false;
-    state.activeJobId = null;
-    ensureKeepalive(false);
-    state.statusText = failed > 0
-      ? `Playlist finished: ${done} saved, ${failed} failed.`
-      : `Playlist complete: ${done} saved.`;
-    state.statusKind = failed > 0 ? "err" : "ok";
-    state.progressPct = 100;
-    render();
+    const parts = [stageLabel];
+    if (d.speed) parts.push(d.speed);
+    if (d.downloaded && d.size && d.stage === "downloading") parts.push(`${d.downloaded} / ${d.size}`);
+    else if (d.size) parts.push(d.size);
+    if (d.eta) parts.push(d.eta.includes("/") ? d.eta : `ETA ${d.eta}`);
+    return { pctVal, text: parts.join(" · ") };
   }
 
-  async function runSingleDownload({ url, file_id, title, keepQueueFlag = false }) {
-    const reqId = `job_${Date.now()}_${Math.floor(Math.random() * 1e4)}`;
-    state.activeJobId = reqId;
-    if (!keepQueueFlag) {
-      state.downloading = true;
-      state.showUpdateFix = false;
-      state.statusText = "Starting...";
-      state.statusKind = "";
-      state.progressPct = 0;
-      ensureKeepalive(true);
-      render();
+  function queueCounts() {
+    let running = 0, queued = 0, done = 0, failed = 0, cancelled = 0;
+    let sumPct = 0;
+    for (const j of state.jobs) {
+      if (j.status === "running") { running++; sumPct += Math.min(99, j.percent || 0); }
+      else if (j.status === "queued") { queued++; }
+      else if (j.status === "done") { done++; sumPct += 100; }
+      else if (j.status === "failed") { failed++; sumPct += 100; }
+      else if (j.status === "cancelled") { cancelled++; sumPct += 100; }
     }
+    const total = state.jobs.length;
+    const overallPct = total > 0 ? Math.round(sumPct / total) : 0;
+    return { total, running, queued, done, failed, cancelled, active: running + queued, overallPct };
+  }
 
-    const args = {
+  function updateQueueHeaderBadge() {
+    const badge = shadow.getElementById("rc-qbadge");
+    const c = queueCounts();
+    if (badge) {
+      badge.textContent = String(c.active);
+      badge.hidden = c.active === 0;
+    }
+    state.downloading = c.active > 0;
+    ensureKeepalive(c.active > 0);
+  }
+
+  function updateQueueSummaryDOM() {
+    const sum = shadow.getElementById("rc-qsum");
+    const oBar = shadow.getElementById("rc-qobar");
+    const oPct = shadow.getElementById("rc-qopct");
+    const c = queueCounts();
+    if (sum) sum.textContent = `${c.done}/${c.total} done · ${c.running} active · ${c.queued} waiting${c.failed ? ` · ${c.failed} failed` : ""}`;
+    if (oBar) oBar.style.width = `${c.overallPct}%`;
+    if (oPct) oPct.textContent = `${c.overallPct}%`;
+    updateQueueHeaderBadge();
+  }
+
+  function updateQueueJobDOM(job) {
+    const bar = shadow.getElementById(`jq-bar-${job.id}`);
+    const meta = shadow.getElementById(`jq-meta-${job.id}`);
+    if (bar) bar.style.width = `${Math.max(0, Math.min(100, job.percent || 0))}%`;
+    if (meta) {
+      meta.textContent = job.statusText || "";
+      meta.className = `q-meta ${job.status === "failed" || job.status === "cancelled" ? "err" : (job.status === "done" ? "ok" : "")}`;
+    }
+    updateQueueSummaryDOM();
+  }
+
+  function createJobObject({ url, file_id, title, trim }) {
+    return {
+      id: `job_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
+      url: url || "",
+      file_id: file_id || "",
+      title: title || "Video",
       format: state.format,
       quality: state.quality,
       folder_id: state.defaultFolderId,
+      folder_label: "",
       subtitles: state.subtitles,
       thumbnail: state.thumbnail,
+      trim: trim || null,
+      useCookies: !file_id && state.useCookies,
+      status: "queued", // queued | running | done | failed | cancelled
+      stage: "queued",
+      percent: 0,
+      statusText: "Queued — waiting for slot...",
+      file: "",
+      error: "",
     };
-    if (file_id) args.file_id = file_id;
-    else args.url = url;
+  }
 
-    if (state.trimOpen && state.trimEnd > state.trimStart) {
-      args.trim = {
-        start: Number(state.trimStart.toFixed(2)),
-        end: Number(state.trimEnd.toFixed(2)),
-        accurate: Boolean(state.trimAccurate),
-      };
+  function pumpQueue() {
+    const limit = Math.max(1, Math.min(4, Number(state.parallelCount) || 3));
+    let runningNow = state.jobs.filter((j) => j.status === "running").length;
+    while (runningNow < limit) {
+      const next = state.jobs.find((j) => j.status === "queued");
+      if (!next) break;
+      runningNow += 1;
+      executeJob(next);
     }
+    updateQueueHeaderBadge();
+  }
+
+  async function executeJob(job) {
+    job.status = "running";
+    job.stage = "preparing";
+    job.statusText = "Preparing...";
+    if (state.activeJobId === job.id) {
+      state.statusText = job.statusText;
+      state.statusKind = "";
+      state.progressPct = 0;
+      renderStatusOnly();
+    }
+    if (state.view === "queue") render();
+    else updateQueueHeaderBadge();
+
+    const args = {
+      format: job.format,
+      quality: job.quality,
+      folder_id: job.folder_id,
+      subtitles: job.subtitles,
+      thumbnail: job.thumbnail,
+      fragments: 4,
+    };
+    if (job.file_id) args.file_id = job.file_id;
+    else args.url = job.url;
+    if (job.trim) args.trim = job.trim;
 
     const res = await helperCmd("download", args, {
-      requestId: reqId,
-      withCookies: !file_id && state.useCookies,
+      requestId: job.id,
+      withCookies: job.useCookies,
     });
 
-    if (!keepQueueFlag) {
-      state.downloading = false;
-      state.activeJobId = null;
-      ensureKeepalive(false);
-    }
-
     if (res.ok) {
-      state.progressPct = 100;
-      state.lastSavedFolderId = (res.data && res.data.folder_id) || state.defaultFolderId;
-      state.statusText = `Done. Saved ${(res.data && res.data.file) || "file"}.`;
-      state.statusKind = "ok";
+      job.status = "done";
+      job.stage = "done";
+      job.percent = 100;
+      job.file = (res.data && res.data.file) || "file";
+      job.folder_id = (res.data && res.data.folder_id) || job.folder_id;
+      job.folder_label = (res.data && res.data.folder_label) || "";
+      job.statusText = `Done · Saved ${job.file}`;
+      state.lastSavedFolderId = job.folder_id;
       await bgSend({
         type: "RC_HISTORY_ADD",
         entry: {
-          title,
-          url: url || "",
-          format: state.format.toUpperCase(),
-          quality: state.quality,
-          file: (res.data && res.data.file) || "",
-          folder_id: state.lastSavedFolderId,
-          folder_label: (res.data && res.data.folder_label) || "",
+          title: job.title,
+          url: job.url,
+          format: job.format.toUpperCase(),
+          quality: job.quality,
+          file: job.file,
+          folder_id: job.folder_id,
+          folder_label: job.folder_label,
           status: "done",
         },
       });
-      if (!keepQueueFlag) render();
-      return true;
+      if (state.activeJobId === job.id) {
+        state.progressPct = 100;
+        state.statusText = `Done. Saved ${job.file}.`;
+        state.statusKind = "ok";
+      }
+    } else {
+      const errCode = res.error && res.error.code;
+      const errMsg = (res.error && res.error.message) || "Unexpected error";
+      job.status = errCode === "CANCELLED" ? "cancelled" : "failed";
+      job.error = errMsg;
+      job.statusText = errCode === "CANCELLED" ? "Cancelled" : `Failed: ${errMsg}`;
+      await bgSend({
+        type: "RC_HISTORY_ADD",
+        entry: {
+          title: job.title,
+          url: job.url,
+          format: job.format.toUpperCase(),
+          quality: job.quality,
+          status: job.status,
+          error: errMsg,
+        },
+      });
+      if (state.activeJobId === job.id) {
+        state.statusKind = "err";
+        state.statusText = errCode === "CANCELLED" ? "Download cancelled." : `Download failed: ${errMsg}`;
+        state.showUpdateFix = errCode !== "CANCELLED" && !job.file_id;
+      }
     }
 
-    const errCode = res.error && res.error.code;
-    const errMsg = (res.error && res.error.message) || "Unexpected error";
-    state.statusKind = "err";
-    if (errCode === "CANCELLED") {
-      state.statusText = "Download cancelled.";
-      state.showUpdateFix = false;
-    } else {
-      state.statusText = `Download failed: ${errMsg}`;
-      state.showUpdateFix = !file_id;
+    pumpQueue();
+    render();
+  }
+
+  async function startParallelPlaylist(entries) {
+    for (const entry of entries) {
+      const itemUrl = entry.url && /^https?:\/\//i.test(entry.url)
+        ? entry.url
+        : (entry.id ? `https://www.youtube.com/watch?v=${entry.id}` : state.url);
+      state.jobs.unshift(createJobObject({ url: itemUrl, title: entry.title, trim: null }));
     }
-    await bgSend({
-      type: "RC_HISTORY_ADD",
-      entry: {
-        title,
-        url: url || "",
-        format: state.format.toUpperCase(),
-        quality: state.quality,
-        status: errCode === "CANCELLED" ? "cancelled" : "failed",
-        error: errMsg,
-      },
-    });
-    if (!keepQueueFlag) render();
-    return false;
+    state.activeJobId = null;
+    state.view = "queue";
+    pumpQueue();
+    render();
+  }
+
+  async function runSingleDownload({ url, file_id, title }) {
+    const trim = (state.trimOpen && state.trimEnd > state.trimStart)
+      ? { start: Number(state.trimStart.toFixed(2)), end: Number(state.trimEnd.toFixed(2)), accurate: Boolean(state.trimAccurate) }
+      : null;
+    const job = createJobObject({ url, file_id, title, trim });
+    state.jobs.unshift(job);
+    state.activeJobId = job.id;
+    state.showUpdateFix = false;
+    state.statusText = "Preparing...";
+    state.statusKind = "";
+    state.progressPct = 0;
+    pumpQueue();
+    render();
+  }
+
+  async function cancelJob(jobId) {
+    const job = state.jobs.find((j) => j.id === jobId);
+    if (!job) return;
+    if (job.status === "queued") {
+      job.status = "cancelled";
+      job.statusText = "Cancelled";
+      updateQueueJobDOM(job);
+      render();
+      return;
+    }
+    if (job.status === "running") {
+      job.statusText = "Cancelling...";
+      updateQueueJobDOM(job);
+      await helperCmd("cancel", { job_id: jobId });
+    }
+  }
+
+  async function cancelAllJobs() {
+    const runningIds = state.jobs.filter((j) => j.status === "running").map((j) => j.id);
+    for (const j of state.jobs) {
+      if (j.status === "queued") { j.status = "cancelled"; j.statusText = "Cancelled"; }
+    }
+    render();
+    for (const id of runningIds) {
+      await helperCmd("cancel", { job_id: id });
+    }
   }
 
   async function cancelDownload() {
-    const jid = state.activeJobId;
-    state.downloading = false;
-    if (jid) {
-      await helperCmd("cancel", { job_id: jid });
-    }
-    state.statusText = "Cancelling...";
-    renderStatusOnly();
+    if (state.activeJobId) await cancelJob(state.activeJobId);
   }
 
   function renderStatusOnly() {
@@ -1007,11 +1131,24 @@
   function renderHeader() {
     const [pCls, pText] = pillMeta();
     const setDis = state.helperStatus === "not_found" || state.helperStatus === "wait" || state.helperStatus === "setup";
+    const qc = queueCounts();
     const logo = el("img", { src: chrome.runtime.getURL("icons/icon-48.png"), alt: "RC Saver", class: "logo" });
     return el("div", { class: "hd" }, [
       el("div", { class: "brand" }, [logo, "RC Saver"]),
       el("div", { class: "row" }, [
         el("span", { class: `pill ${pCls}`, text: pText, role: "status", "aria-live": "polite" }),
+        el("span", { class: "ic-badge-wrap" }, [
+          el("button", {
+            class: `ic ${state.view === "queue" ? "on" : ""}`,
+            "aria-label": "Active downloads queue",
+            title: "Downloads queue",
+            onclick: () => {
+              state.view = state.view === "queue" ? "main" : "queue";
+              render();
+            },
+          }, svgEl("i-dl")),
+          el("span", { id: "rc-qbadge", class: "qbadge", text: String(qc.active), hidden: qc.active === 0 }),
+        ]),
         el("button", {
           class: `ic ${state.view === "history" ? "on" : ""}`,
           "aria-label": "Download history",
@@ -1020,7 +1157,7 @@
             state.view = state.view === "history" ? "main" : "history";
             if (state.view === "history") {
               const h = await bgSend({ type: "RC_HISTORY_GET" });
-              state.history = h.ok ? h.items : [];
+              state.history = h.ok && Array.isArray(h.items) ? h.items : [];
             }
             render();
           },
@@ -1328,7 +1465,18 @@
           }),
           "Select all",
         ]),
-        el("span", { style: "color:var(--tx2)", text: `${selectedCount} of ${entries.length} selected` }),
+        el("span", { class: "q-par" }, [
+          "Parallel:",
+          el("select", {
+            "aria-label": "Parallel downloads",
+            onchange: (e) => {
+              state.parallelCount = Number(e.target.value) || 3;
+              savePref({ rc_parallel: state.parallelCount });
+              pumpQueue();
+            },
+          }, [1, 2, 3, 4].map((n) => el("option", { value: String(n), selected: state.parallelCount === n, text: String(n) }))),
+        ]),
+        el("span", { style: "color:var(--tx2)", text: `${selectedCount}/${entries.length}` }),
       ]),
       listEl,
     ]);
@@ -1974,8 +2122,8 @@
           ]) : null,
         ]) : null,
         el("div", { class: "dl-row" }, [
-          el("button", { id: "dl", class: "pri", disabled: state.downloading, onclick: startDownload }, [svgEl("i-dl", "i s"), dlLabel]),
-          state.downloading ? el("button", { id: "cancelBtn", class: "danger", onclick: cancelDownload }, "Cancel") : null,
+          el("button", { id: "dl", class: "pri", onclick: startDownload }, [svgEl("i-dl", "i s"), state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => j.status === "running" && j.url !== state.url) ? "Add to queue" : dlLabel]),
+          state.activeJobId && state.jobs.some((j) => j.id === state.activeJobId && (j.status === "running" || j.status === "queued")) ? el("button", { id: "cancelBtn", class: "danger", onclick: cancelDownload }, "Cancel") : null,
         ]),
         el("div", { id: "progWrap", class: "prog", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(state.progressPct)), "aria-label": "Download progress" },
           el("div", { id: "bar", style: `width:${Math.max(0, Math.min(100, state.progressPct))}%` })
@@ -2029,6 +2177,74 @@
                 class: "sm",
                 onclick: () => { state.view = "main"; applyUrl(item.url, "paste"); },
               }, "Load link") : null,
+            ]),
+          ])),
+    ]);
+  }
+
+  function renderQueue() {
+    const c = queueCounts();
+    return el("div", { class: "bd" }, [
+      el("div", { class: "subhead" }, [
+        el("button", { class: "sm", onclick: () => { state.view = "main"; render(); } }, [svgEl("i-back", "i s"), "Back"]),
+        el("span", { class: "title", text: "Downloads" }),
+        c.active > 0 ? el("button", { class: "sm danger", onclick: cancelAllJobs }, "Cancel all") : null,
+        c.done + c.failed + c.cancelled > 0 ? el("button", {
+          class: "sm",
+          onclick: () => {
+            state.jobs = state.jobs.filter((j) => j.status === "running" || j.status === "queued");
+            render();
+          },
+        }, "Clear done") : null,
+      ]),
+      state.jobs.length > 0 ? el("div", { class: "q-sum" }, [
+        el("div", { class: "q-sum-top" }, [
+          el("span", { id: "rc-qsum", text: `${c.done}/${c.total} done · ${c.running} active · ${c.queued} waiting${c.failed ? ` · ${c.failed} failed` : ""}` }),
+          el("span", { id: "rc-qopct", text: `${c.overallPct}%` }),
+        ]),
+        el("div", { class: "prog", style: "margin:7px 0 6px" }, el("div", { id: "rc-qobar", style: `width:${c.overallPct}%` })),
+        el("div", { class: "row", style: "justify-content:space-between" }, [
+          el("span", { class: "q-par" }, [
+            "Simultaneous:",
+            el("select", {
+              "aria-label": "Simultaneous downloads",
+              onchange: (e) => {
+                state.parallelCount = Number(e.target.value) || 3;
+                savePref({ rc_parallel: state.parallelCount });
+                pumpQueue();
+              },
+            }, [1, 2, 3, 4].map((n) => el("option", { value: String(n), selected: state.parallelCount === n, text: `${n}x` }))),
+          ]),
+          el("span", { style: "font-size:11px;color:var(--tx2)", text: "4 parallel fragments/video" }),
+        ]),
+      ]) : null,
+      state.jobs.length === 0
+        ? el("p", { class: "lead", style: "margin-top:20px;text-align:center", text: "No active downloads. Queue single videos or a playlist to download in parallel." })
+        : state.jobs.map((j) => el("div", { class: "q-item" }, [
+            el("b", { text: j.title, title: j.title }),
+            el("div", { class: "prog" }, el("div", { id: `jq-bar-${j.id}`, style: `width:${Math.max(0, Math.min(100, j.percent || 0))}%` })),
+            el("div", { id: `jq-meta-${j.id}`, class: `q-meta ${j.status === "failed" || j.status === "cancelled" ? "err" : (j.status === "done" ? "ok" : "")}`, text: j.statusText }),
+            el("div", { class: "hist-actions" }, [
+              (j.status === "running" || j.status === "queued") ? el("button", {
+                class: "sm danger",
+                onclick: () => cancelJob(j.id),
+              }, "Cancel") : null,
+              j.status === "done" && j.folder_id ? el("button", {
+                class: "sm",
+                onclick: () => helperCmd("open_folder", { folder_id: j.folder_id }),
+              }, [svgEl("i-folder", "i s"), "Open folder"]) : null,
+              (j.status === "failed" || j.status === "cancelled") ? el("button", {
+                class: "sm pri",
+                onclick: () => {
+                  j.status = "queued";
+                  j.stage = "queued";
+                  j.percent = 0;
+                  j.error = "";
+                  j.statusText = "Queued — waiting for slot...";
+                  pumpQueue();
+                  render();
+                },
+              }, "Retry") : null,
             ]),
           ])),
     ]);
@@ -2298,7 +2514,9 @@
 
     panel.appendChild(renderHeader());
 
-    if (state.view === "history") {
+    if (state.view === "queue") {
+      panel.appendChild(renderQueue());
+    } else if (state.view === "history") {
       panel.appendChild(renderHistory());
     } else if (state.view === "settings") {
       panel.appendChild(renderSettings());
@@ -2354,29 +2572,20 @@
       applyHelperState(msg.state);
     } else if (msg.type === "RC_HELPER_EVENT") {
       if (msg.event === "progress" && msg.data) {
-        if (!state.activeJobId || msg.id === state.activeJobId || msg.data.id === state.activeJobId) {
-          const d = msg.data;
-          if (typeof d.percent === "number" && isFinite(d.percent)) {
-            state.progressPct = d.percent;
-          }
-          const parts = [];
-          const pctInt = Math.round(state.progressPct);
-          const stageLabel = {
-            starting: "Starting...",
-            preparing: "Preparing...",
-            downloading: `Downloading ${pctInt}%`,
-            trimming: `Trimming ${pctInt}%`,
-            processing: `Processing ${pctInt}%`,
-            merging: "Merging video + audio...",
-            extracting: "Extracting audio...",
-            finishing: "Embedding metadata...",
-            done: "Done",
-          }[d.stage] || d.stage || "Working...";
-          parts.push(stageLabel);
-          if (d.speed) parts.push(d.speed);
-          if (d.eta) parts.push(d.eta.includes("/") ? d.eta : `ETA ${d.eta}`);
-          if (d.size) parts.push(d.size);
-          state.statusText = parts.join(" · ");
+        const d = msg.data;
+        const jobId = msg.id || d.id;
+        const job = state.jobs.find((j) => j.id === jobId);
+        if (job) {
+          const info = formatProgressLine(d, job.percent);
+          job.percent = info.pctVal;
+          job.stage = d.stage || job.stage;
+          job.statusText = info.text;
+          updateQueueJobDOM(job);
+        }
+        if (state.activeJobId && jobId === state.activeJobId) {
+          const info = formatProgressLine(d, state.progressPct);
+          state.progressPct = info.pctVal;
+          state.statusText = info.text;
           state.statusKind = "";
           renderStatusOnly();
         }
@@ -2395,10 +2604,11 @@
 
   // Load saved preferences & boot
   (async () => {
-    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos"] });
+    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_parallel"] });
     if (prefs.ok && prefs.data) {
       applyTheme(prefs.data.rc_theme || "");
       if (prefs.data.rc_pos) state.pos = prefs.data.rc_pos;
+      if (prefs.data.rc_parallel) state.parallelCount = Math.max(1, Math.min(4, Number(prefs.data.rc_parallel) || 3));
     }
     if (STANDALONE) {
       await setOpen(true);

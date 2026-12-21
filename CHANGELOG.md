@@ -2,6 +2,15 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.0.3] - 2026-12-21
+
+### Added
+- **Parallel Downloads & Live Queue Manager:** download up to `1–4` videos simultaneously (`default: 3`) with `--concurrent-fragments 4` per video to maximize internet speed without hitting rate limits. Includes live header count badge, overall progress summary (`done/total · active · waiting · failed`), per-video progress bars, speed/size/ETA, `Cancel`, `Retry`, `Cancel all`, `Clear done`, and `Add to queue` support.
+
+### Fixed
+- **History page crash:** fixed `el()` not flattening mapped arrays (`state.history.map(...)`), which threw a `TypeError` whenever history had 1+ saved items.
+- **Accurate progress stats:** added `--no-color`, exact byte-based percentage calculation (`downloaded_bytes / total_bytes`), and `Video 1/2` → `Audio 2/2` stream tracking so progress never silently zeros out on ANSI codes or jumps confusingly.
+
 ## [1.0.2] - 2026-12-21
 
 ### Fixed

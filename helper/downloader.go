@@ -70,18 +70,21 @@ type DownloadArgs struct {
 	Trim          *TrimSpec     `json:"trim,omitempty"`
 	PlaylistItems string        `json:"playlist_items,omitempty"`
 	IsPlaylist    bool          `json:"is_playlist,omitempty"`
+	Fragments     int           `json:"fragments,omitempty"`
 	Cookies       []CookieEntry `json:"cookies,omitempty"`
 }
 
 type JobSnapshot struct {
-	ID       string  `json:"id"`
-	Stage    string  `json:"stage"`
-	Percent  float64 `json:"percent"`
-	Speed    string  `json:"speed,omitempty"`
-	ETA      string  `json:"eta,omitempty"`
-	Size     string  `json:"size,omitempty"`
-	Filename string  `json:"filename,omitempty"`
-	FolderID string  `json:"folder_id,omitempty"`
+	ID          string  `json:"id"`
+	Stage       string  `json:"stage"`
+	Percent     float64 `json:"percent"`
+	Speed       string  `json:"speed,omitempty"`
+	ETA         string  `json:"eta,omitempty"`
+	Size        string  `json:"size,omitempty"`
+	Downloaded  string  `json:"downloaded,omitempty"`
+	StreamIndex int     `json:"stream_index,omitempty"`
+	Filename    string  `json:"filename,omitempty"`
+	FolderID    string  `json:"folder_id,omitempty"`
 }
 
 type ActiveJob struct {
@@ -354,14 +357,39 @@ func formatFFmpegTimestamp(sec float64) string {
 	return fmt.Sprintf("%02d:%02d:%02d.%03d", h, m, s, ms)
 }
 
+func humanBytes(b float64) string {
+	if b <= 0 {
+		return ""
+	}
+	units := []string{"B", "KiB", "MiB", "GiB"}
+	i := 0
+	for b >= 1024 && i < len(units)-1 {
+		b /= 1024
+		i++
+	}
+	if i == 0 {
+		return fmt.Sprintf("%.0f %s", b, units[i])
+	}
+	return fmt.Sprintf("%.1f %s", b, units[i])
+}
+
 func buildYTDLPArgs(ytArgs DownloadArgs, kind, ext, folderPath, ffDir, denoPath, ckPath, safeURL string) []string {
+	frags := ytArgs.Fragments
+	if frags < 1 {
+		frags = 4
+	}
+	if frags > 8 {
+		frags = 8
+	}
 	cmdArgs := []string{
 		"--ignore-config",
+		"--no-color",
 		"--no-warnings",
 		"--newline",
+		"--concurrent-fragments", strconv.Itoa(frags),
 		"--windows-filenames",
 		"--trim-filenames", "120",
-		"--progress-template", "download:RCSAVER|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress._total_bytes_estimate_str)s|%(progress.status)s",
+		"--progress-template", "download:RCSAVER|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.status)s",
 		"--print", "after_move:RCSAVER_FILE|%(filepath)s",
 		"--output", filepath.Join(folderPath, "%(title)s [%(id)s].%(ext)s"),
 	}
@@ -577,6 +605,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 	sc := bufio.NewScanner(stdout)
 	sc.Split(scanLinesCR)
 	sc.Buffer(make([]byte, 64*1024), 512*1024)
+	streamIdx := 0
 
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -585,23 +614,54 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 		}
 		if strings.HasPrefix(line, "RCSAVER|") {
 			parts := strings.Split(line, "|")
-			if len(parts) >= 6 {
-				pctStr := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(parts[1]), "%"))
-				pct, _ := strconv.ParseFloat(pctStr, 64)
-				speed := cleanPlaceholder(parts[2])
-				eta := cleanPlaceholder(parts[3])
-				size := cleanPlaceholder(parts[4])
+			if len(parts) >= 7 {
+				dlBytes, _ := strconv.ParseFloat(cleanPlaceholder(parts[1]), 64)
+				totBytes, _ := strconv.ParseFloat(cleanPlaceholder(parts[2]), 64)
+				estBytes, _ := strconv.ParseFloat(cleanPlaceholder(parts[3]), 64)
+				spdBytes, _ := strconv.ParseFloat(cleanPlaceholder(parts[4]), 64)
+				etaSec, _ := strconv.ParseFloat(cleanPlaceholder(parts[5]), 64)
+				statusStr := strings.TrimSpace(parts[6])
+
+				total := totBytes
+				if total <= 0 {
+					total = estBytes
+				}
+				pct := 0.0
+				if total > 0 && dlBytes >= 0 {
+					pct = (dlBytes / total) * 100
+					if pct > 100 {
+						pct = 100
+					}
+				}
+				speed := ""
+				if spdBytes > 0 {
+					speed = humanBytes(spdBytes) + "/s"
+				}
+				eta := ""
+				if etaSec > 0 {
+					eta = fmt.Sprintf("%02d:%02d", int(etaSec)/60, int(etaSec)%60)
+				}
+				size := ""
+				if total > 0 {
+					size = humanBytes(total)
+				}
 				stage := "downloading"
-				if parts[5] == "finished" {
+				if statusStr == "finished" {
 					stage = "processing"
-					pct = 99
+					pct = 100
 				}
 				job.mu.Lock()
-				job.snap.Percent = pct
+				if statusStr == "finished" || pct >= job.snap.Percent || job.snap.StreamIndex != streamIdx {
+					job.snap.Percent = pct
+				}
+				job.snap.Downloaded = humanBytes(dlBytes)
 				job.snap.Speed = speed
 				job.snap.ETA = eta
 				job.snap.Size = size
 				job.snap.Stage = stage
+				if streamIdx > 0 {
+					job.snap.StreamIndex = streamIdx
+				}
 				job.mu.Unlock()
 				emitThrottled(stage == "processing")
 			}
@@ -625,6 +685,9 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 			job.snap.ETA = eta
 			job.snap.Size = size
 			job.snap.Stage = "downloading"
+			if streamIdx > 0 {
+				job.snap.StreamIndex = streamIdx
+			}
 			job.mu.Unlock()
 			emitThrottled(false)
 		} else if strings.HasPrefix(line, "RCSAVER_FILE|") {
@@ -640,10 +703,17 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 		} else if strings.Contains(line, "[EmbedThumbnail]") || strings.Contains(line, "[EmbedSubtitle]") {
 			updateStage(fw, job, "finishing", 99)
 		} else if strings.Contains(line, "[download] Destination:") {
+			streamIdx++
+			job.mu.Lock()
+			job.snap.StreamIndex = streamIdx
+			job.snap.Percent = 0
+			job.snap.Speed = ""
+			job.snap.ETA = ""
+			job.mu.Unlock()
 			if args.Trim != nil {
-				updateStage(fw, job, "trimming", 3)
+				updateStage(fw, job, "trimming", 1)
 			} else {
-				updateStage(fw, job, "downloading", 3)
+				updateStage(fw, job, "downloading", 1)
 			}
 		}
 	}
@@ -781,7 +851,7 @@ func updateStage(fw *FrameWriter, job *ActiveJob, stage string, pct float64) {
 
 func cleanPlaceholder(s string) string {
 	s = strings.TrimSpace(s)
-	if s == "" || s == "NA" || s == "Unknown" || strings.HasPrefix(s, "Unknown ") {
+	if s == "" || s == "NA" || s == "None" || s == "Unknown" || strings.HasPrefix(s, "Unknown ") {
 		return ""
 	}
 	return s

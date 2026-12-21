@@ -1039,6 +1039,83 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
 }
 .hist-actions { display: flex; gap: 6px; margin-top: 7px; }
 
+/* Header queue count badge */
+.ic-badge-wrap { position: relative; display: inline-flex; }
+.qbadge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--acc);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Queue cards */
+.q-sum {
+  border: 1px solid var(--bd);
+  background: var(--surf2);
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+.q-sum-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.q-item {
+  border: 1px solid var(--bd);
+  background: var(--surf2);
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.q-item b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.q-item .prog {
+  margin: 6px 0 4px;
+  height: 5px;
+}
+.q-meta {
+  color: var(--tx2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.q-meta.err { color: var(--dng); white-space: normal; }
+.q-meta.ok { color: var(--oktx); font-weight: 500; }
+.q-par {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--tx2);
+}
+.q-par select {
+  height: 26px;
+  padding: 0 6px;
+  font-size: 11.5px;
+}
+
 .ver {
   padding: 10px 14px;
   border-top: 1px solid var(--bd);

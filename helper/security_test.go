@@ -271,4 +271,7 @@ func TestFFmpegAndYTDLPProgressParsers(t *testing.T) {
 	if m := reYTPct.FindStringSubmatch("[download]  47.8% of ~  25.32MiB at    3.45MiB/s ETA 00:04"); len(m) != 2 || m[1] != "47.8" {
 		t.Fatalf("unexpected yt-dlp percent match: %v", m)
 	}
+	if hb := humanBytes(15 * 1024 * 1024); hb != "15.0 MiB" {
+		t.Fatalf("unexpected humanBytes: %q", hb)
+	}
 }
