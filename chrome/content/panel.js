@@ -737,9 +737,20 @@
         state.previewClipActive = false;
         state.pagePlaying = false;
       }
-      if (!state.duration && pv.duration > 0) {
-        state.duration = pv.duration;
-        if (!state.trimOpen) state.trimEnd = state.duration;
+      if (!state.adPlaying && pv.duration > 0) {
+        const durChanged = !state.duration || Math.abs(pv.duration - state.duration) > 1.5;
+        if (durChanged) {
+          state.duration = pv.duration;
+          if (!state.trimOpen || state.trimEnd <= state.trimStart || state.trimEnd > state.duration) {
+            state.trimEnd = state.duration;
+          }
+          const badge = shadow.getElementById("rc-badge");
+          if (badge) {
+            const defTxt = fmtMMSS(state.duration);
+            badge.dataset.defaultText = defTxt;
+            if (!state.trimOpen) badge.textContent = defTxt;
+          }
+        }
       }
       updatePlaybackBarDOM();
     }, 250);
@@ -2536,7 +2547,10 @@
         state.previewStreamMeta = null;
         state.pagePlaying = false;
         const fmtNote = meta.ext ? ` [${meta.format_id || "?"} ${meta.ext}]` : "";
-        state.statusText = `Preview stream could not play (error ${code}: ${codeLabel}${fmtNote}) — Download and Trim still work.`;
+        const isYTBlock = state.platform === "YouTube" && code === 4;
+        state.statusText = isYTBlock
+          ? `YouTube blocked direct preview (403 / error 4${fmtNote}) — Download and Trim still work.`
+          : `Preview stream could not play (error ${code}: ${codeLabel}${fmtNote}) — Download and Trim still work.`;
         state.statusKind = "";
         render();
       });
