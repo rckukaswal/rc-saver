@@ -2162,21 +2162,62 @@
     const hst = shadow.getElementById("hst");
     const het = shadow.getElementById("het");
     const badge = shadow.getElementById("rc-badge");
-    const range = shadow.getElementById("rc-trim-range");
     const dl = shadow.getElementById("dl");
     if (sel) { sel.style.left = pc(S); sel.style.width = `${((E - S) / D) * 100}%`; }
     if (hs) { hs.style.left = pc(S); hs.setAttribute("aria-valuenow", String(S)); hs.setAttribute("aria-valuetext", fmtPrecise(S)); }
     if (he) { he.style.left = pc(E); he.setAttribute("aria-valuenow", String(E)); he.setAttribute("aria-valuetext", fmtPrecise(E)); }
     if (hst && shadow.activeElement !== hst) hst.value = fmtPrecise(S);
     if (het && shadow.activeElement !== het) het.value = fmtPrecise(E);
-    if (badge) badge.textContent = `Clip ${fmtPrecise(E - S)}`;
-    if (range) range.textContent = `${fmtPrecise(S)} → ${fmtPrecise(E)}`;
-    if (dl && !state.playlistOpen && state.mediaType !== "wa") {
+    if (badge && state.trimOpen) badge.textContent = `Clip ${fmtPrecise(E - S)}`;
+    if (dl && state.trimOpen && !state.playlistOpen && state.mediaType !== "wa") {
       dl.innerHTML = "";
       dl.appendChild(svgEl("i-dl", "i s"));
       dl.appendChild(document.createTextNode(`Download clip (${fmtPrecise(E - S)})`));
     }
     clampTrimLabels();
+  }
+
+  function toggleTrimModeDOM() {
+    state.trimOpen = !state.trimOpen;
+    state.previewClipActive = false;
+    if (state.trimOpen) {
+      state.playlistOpen = false;
+      if (state.trimEnd <= state.trimStart) {
+        state.trimStart = 0;
+        state.trimEnd = state.duration > 0 ? state.duration : 60;
+      }
+    }
+    const tg = shadow.getElementById("rc-trim-toggle");
+    if (tg) {
+      tg.classList.toggle("on", state.trimOpen);
+      tg.setAttribute("aria-expanded", String(state.trimOpen));
+    }
+    const tools = shadow.getElementById("rc-trim-tools");
+    if (tools) {
+      tools.classList.toggle("open", state.trimOpen);
+      tools.setAttribute("aria-hidden", String(!state.trimOpen));
+      tools.querySelectorAll("button").forEach((b) => { b.tabIndex = state.trimOpen ? 0 : -1; });
+    }
+    const plBtn = shadow.getElementById("rc-pl-btn");
+    if (plBtn) plBtn.hidden = state.trimOpen;
+    const sel = shadow.getElementById("rc-sel");
+    const hs = shadow.getElementById("hs");
+    const he = shadow.getElementById("he");
+    if (sel) sel.hidden = !state.trimOpen;
+    if (hs) hs.hidden = !state.trimOpen;
+    if (he) he.hidden = !state.trimOpen;
+    if (state.trimOpen) {
+      updateTrimDOM();
+    } else {
+      const badge = shadow.getElementById("rc-badge");
+      if (badge && badge.dataset.defaultText) badge.textContent = badge.dataset.defaultText;
+      const dl = shadow.getElementById("dl");
+      if (dl && dl.dataset.defaultLabel && !state.playlistOpen && state.mediaType !== "wa") {
+        dl.innerHTML = "";
+        dl.appendChild(svgEl("i-dl", "i s"));
+        dl.appendChild(document.createTextNode(dl.dataset.defaultLabel));
+      }
+    }
   }
 
   function renderTrimControls() {
@@ -2189,9 +2230,7 @@
     sw.appendChild(el("div", { class: "track", style: "left:0;right:0;background:rgba(255,255,255,.32)" }));
     sw.appendChild(el("div", { id: "rc-pl", class: "track", style: `left:0;width:${pc(state.cur)};background:#fff` }));
 
-    if (state.trimOpen) {
-      sw.appendChild(el("div", { id: "rc-sel", class: "track", style: `left:${pc(S)};width:${((E - S) / D) * 100}%;background:var(--acc)` }));
-    }
+    sw.appendChild(el("div", { id: "rc-sel", class: "track", hidden: !state.trimOpen, style: `left:${pc(S)};width:${((E - S) / D) * 100}%;background:var(--acc)` }));
     sw.appendChild(el("div", { id: "ph", style: `left:${pc(state.cur)}` }));
 
     sw.addEventListener("pointerdown", (ev) => {
@@ -2221,7 +2260,7 @@
       sw.addEventListener("pointercancel", onUp);
     });
 
-    if (state.trimOpen) {
+    {
       const makeHandle = (which, val, label) => {
         const inputId = which === "s" ? "hst" : "het";
         const handleId = which === "s" ? "hs" : "he";
@@ -2263,6 +2302,7 @@
           id: handleId,
           role: "slider",
           tabindex: "0",
+          hidden: !state.trimOpen,
           "aria-label": label,
           "aria-valuemin": "0",
           "aria-valuemax": String(D),
@@ -2453,8 +2493,13 @@
       vidChildren.push(el("img", { class: "thumb", src: state.info.thumbnail, alt: "" }));
     }
 
+    const defaultBadgeText = state.mediaType === "wa"
+      ? "Status"
+      : state.duration > 0
+        ? fmtMMSS(state.duration)
+        : (state.mediaType === "file" ? "Local" : state.quality);
     vidChildren.push(el("span", { class: "tag", style: "left:10px;top:10px", text: state.mediaType === "file" ? "Local file" : state.platform }));
-    vidChildren.push(el("span", { id: "rc-badge", class: "tag", style: "right:10px;top:10px;background:var(--acc)", text: badgeText }));
+    vidChildren.push(el("span", { id: "rc-badge", class: "tag", "data-default-text": defaultBadgeText, style: "right:10px;top:10px;background:var(--acc)", text: badgeText }));
     vidChildren.push(el("button", {
       id: "big",
       "aria-label": state.pagePlaying ? "Pause video" : "Play video",
@@ -2510,71 +2555,63 @@
           }),
         ]),
         el("span", { style: "flex:1" }),
-        state.trimOpen && canPreviewNative ? el("button", {
-          class: "sm",
-          title: "Play only trimmed range (auto-pauses at end)",
-          onclick: () => playOrPreview(true),
-        }, [svgEl("i-play", "i s"), "Clip"]) : null,
         hasList ? el("button", {
+          id: "rc-pl-btn",
+          hidden: state.trimOpen,
           style: "height:26px;padding:0 7px;font-size:11.5px",
           onclick: () => { state.playlistOpen = true; render(); },
         }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
+        el("div", {
+          id: "rc-trim-tools",
+          class: `trim-tools${state.trimOpen ? " open" : ""}`,
+          "aria-hidden": String(!state.trimOpen),
+        }, [
+          el("button", {
+            class: "ic",
+            tabindex: state.trimOpen ? "0" : "-1",
+            title: "Set start",
+            "aria-label": "Set start",
+            onclick: () => {
+              const pv = activePreviewVideo();
+              const cur = pv ? pv.currentTime : state.cur;
+              if (pv && !state.duration && isFinite(pv.duration)) state.duration = pv.duration;
+              const maxEnd = state.trimEnd || (pv && isFinite(pv.duration) ? pv.duration : state.duration || 60);
+              state.trimStart = Math.max(0, Math.min(cur, maxEnd - 0.1));
+              updateTrimDOM();
+            },
+          }, svgEl("i-mark-in", "i s")),
+          el("button", {
+            class: "ic",
+            tabindex: state.trimOpen ? "0" : "-1",
+            title: "Preview clip",
+            "aria-label": "Preview clip",
+            onclick: () => playOrPreview(true),
+          }, svgEl("i-play", "i s")),
+          el("button", {
+            class: "ic",
+            tabindex: state.trimOpen ? "0" : "-1",
+            title: "Set end",
+            "aria-label": "Set end",
+            onclick: () => {
+              const pv = activePreviewVideo();
+              const cur = pv ? pv.currentTime : state.cur;
+              if (pv && !state.duration && isFinite(pv.duration)) state.duration = pv.duration;
+              state.trimEnd = Math.max(state.trimStart + 0.1, cur);
+              updateTrimDOM();
+            },
+          }, svgEl("i-mark-out", "i s")),
+        ]),
         el("button", {
+          id: "rc-trim-toggle",
           class: `ic ${state.trimOpen ? "on" : ""}`,
           "aria-label": "Trim clip",
           title: "Trim clip (turn off = full video)",
           "aria-expanded": state.trimOpen ? "true" : "false",
-          onclick: () => {
-            state.trimOpen = !state.trimOpen;
-            state.previewClipActive = false;
-            if (state.trimOpen && state.trimEnd <= state.trimStart) {
-              state.trimStart = 0;
-              state.trimEnd = state.duration > 0 ? state.duration : 60;
-            }
-            render();
-          },
+          onclick: toggleTrimModeDOM,
         }, svgEl("i-cut", "i s")),
       ]),
     ]);
     vidChildren.push(ctl);
-
-    const trimRow = state.trimOpen ? el("div", { class: "trim-bar" }, [
-      el("div", { class: "row" }, [
-        el("span", { id: "rc-trim-range", style: "font-variant-numeric:tabular-nums", text: `${fmtPrecise(state.trimStart)} → ${fmtPrecise(state.trimEnd)}` }),
-        (pageVideo || hasNativeStream || isDirectVideo) ? el("button", {
-          class: "sm",
-          title: "Capture start time from playing video",
-          onclick: () => {
-            const pv = activePreviewVideo();
-            if (pv) {
-              if (!state.duration && isFinite(pv.duration)) state.duration = pv.duration;
-              state.trimStart = Math.max(0, Math.min(pv.currentTime, (state.trimEnd || pv.duration) - 0.1));
-              updateTrimDOM();
-            }
-          },
-        }, "Set start") : null,
-        (pageVideo || hasNativeStream || isDirectVideo) ? el("button", {
-          class: "sm",
-          title: "Capture end time from playing video",
-          onclick: () => {
-            const pv = activePreviewVideo();
-            if (pv) {
-              if (!state.duration && isFinite(pv.duration)) state.duration = pv.duration;
-              state.trimEnd = Math.max(state.trimStart + 0.1, pv.currentTime);
-              updateTrimDOM();
-            }
-          },
-        }, "Set end") : null,
-      ]),
-      el("label", {}, [
-        el("input", {
-          type: "checkbox",
-          checked: state.trimAccurate,
-          onchange: (e) => { state.trimAccurate = e.target.checked; },
-        }),
-        "Accurate cut (re-encode)",
-      ]),
-    ]) : null;
 
     return el("div", { class: "box" }, [
       el("div", { class: "vid" }, vidChildren),
@@ -2582,7 +2619,6 @@
         el("b", { text: title, title }),
         el("span", { text: subtitle }),
       ]),
-      trimRow,
     ]);
   }
 
@@ -2775,7 +2811,12 @@
           ]) : null,
         ]) : null,
         el("div", { class: "dl-row" }, [
-          el("button", { id: "dl", class: "pri", onclick: startDownload }, [svgEl("i-dl", "i s"), state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => j.status === "running" && j.url !== state.url) ? "Add to queue" : dlLabel]),
+          el("button", {
+            id: "dl",
+            class: "pri",
+            "data-default-label": state.mediaType === "file" && kind === "audio" ? "Extract audio" : "Download",
+            onclick: startDownload,
+          }, [svgEl("i-dl", "i s"), state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => j.status === "running" && j.url !== state.url) ? "Add to queue" : dlLabel]),
           state.activeJobId && state.jobs.some((j) => j.id === state.activeJobId && (j.status === "running" || j.status === "queued")) ? el("button", { id: "cancelBtn", class: "danger", onclick: cancelDownload }, "Cancel") : null,
         ]),
         el("div", { id: "progWrap", class: "prog", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(state.progressPct)), "aria-label": "Download progress" },
@@ -4459,6 +4500,23 @@
             ]),
           ]),
         ]),
+        el("div", { style: "margin-top:18px" }, [
+          el("p", { class: "sh", text: "Trimming" }),
+          el("div", { class: "card" }, [
+            el("label", { class: "sw-row" }, [
+              el("input", {
+                type: "checkbox",
+                checked: state.trimAccurate,
+                onchange: (e) => {
+                  state.trimAccurate = e.target.checked;
+                  savePref({ rc_trim_accurate: state.trimAccurate });
+                },
+              }),
+              "Accurate cut (re-encode)",
+            ]),
+          ]),
+          el("p", { class: "help", text: "Fast copy is instant (cuts at nearest keyframe). Turn on for frame-precise start/end times." }),
+        ]),
       ]);
     }
 
@@ -4728,7 +4786,7 @@
 
   // Load saved preferences & boot
   (async () => {
-    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies"] });
+    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
     if (prefs.ok && prefs.data) {
       applyTheme(prefs.data.rc_theme || "");
       if (prefs.data.rc_pos) state.pos = prefs.data.rc_pos;
@@ -4736,6 +4794,7 @@
       if (typeof prefs.data.rc_split_convert === "boolean") state.splitConvert = prefs.data.rc_split_convert;
       if (typeof prefs.data.rc_notify === "boolean") state.desktopNotify = prefs.data.rc_notify;
       if (typeof prefs.data.rc_use_cookies === "boolean") state.useCookies = prefs.data.rc_use_cookies;
+      if (typeof prefs.data.rc_trim_accurate === "boolean") state.trimAccurate = prefs.data.rc_trim_accurate;
     }
     await refreshHistoryState();
     if (STANDALONE) {
