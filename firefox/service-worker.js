@@ -327,6 +327,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           sendResponse({ ok: true, downloadId: dlId });
           return;
         }
+        case "RC_NOTIFY": {
+          try {
+            if (chrome.notifications && chrome.notifications.create) {
+              await chrome.notifications.create({
+                type: "basic",
+                iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
+                title: String(msg.title || "RC Saver"),
+                message: String(msg.message || ""),
+              });
+            }
+          } catch {}
+          sendResponse({ ok: true });
+          return;
+        }
         case "RC_STORAGE_GET": {
           const out = await chrome.storage.local.get(msg.keys || null);
           sendResponse({ ok: true, data: out });

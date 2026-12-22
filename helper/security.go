@@ -35,6 +35,7 @@ var AllowedCommands = map[string]bool{
 	"rename_file":    true,
 	"delete_file":    true,
 	"convert_file":   true,
+	"check_files":    true,
 	"tools_status":   true,
 	"setup_tools":   true,
 	"repair_tools":  true,

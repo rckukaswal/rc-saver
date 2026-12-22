@@ -55,7 +55,7 @@ func TestCommandWhitelist(t *testing.T) {
 	if IsAllowedCommand("exec") || IsAllowedCommand("shell") || IsAllowedCommand("rm") || IsAllowedCommand("") {
 		t.Fatal("unexpected dangerous command allowed")
 	}
-	for _, cmd := range []string{"ping", "info", "preview_stream", "download", "cancel", "list_jobs", "choose_folder", "choose_file", "open_folder", "show_file", "open_file", "rename_file", "delete_file", "convert_file", "tools_status", "setup_tools", "repair_tools", "update_ytdlp", "update_tools", "rollback_tool", "get_settings", "set_settings", "uninstall"} {
+	for _, cmd := range []string{"ping", "info", "preview_stream", "download", "cancel", "list_jobs", "choose_folder", "choose_file", "open_folder", "show_file", "open_file", "rename_file", "delete_file", "convert_file", "check_files", "tools_status", "setup_tools", "repair_tools", "update_ytdlp", "update_tools", "rollback_tool", "get_settings", "set_settings", "uninstall"} {
 		if !IsAllowedCommand(cmd) {
 			t.Fatalf("expected command %q to be allowed", cmd)
 		}
@@ -251,6 +251,12 @@ func TestBuildYTDLPArgsSafety(t *testing.T) {
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "--ignore-config") {
 		t.Fatal("missing --ignore-config")
+	}
+	if !strings.Contains(joined, "--no-quiet") || !strings.Contains(joined, "--progress") {
+		t.Fatal("missing --no-quiet or --progress (required so --print does not mute progress)")
+	}
+	if !strings.Contains(joined, "[clip 00m05s-00m15s]") {
+		t.Fatalf("expected smart clip filename tag, got: %s", joined)
 	}
 	if strings.Contains(joined, "--exec") {
 		t.Fatal("--exec must never be present")

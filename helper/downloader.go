@@ -68,6 +68,7 @@ type DownloadArgs struct {
 	Subtitles     bool          `json:"subtitles,omitempty"`
 	Thumbnail     bool          `json:"thumbnail,omitempty"`
 	Trim          *TrimSpec     `json:"trim,omitempty"`
+	Duration      float64       `json:"duration,omitempty"`
 	PlaylistItems string        `json:"playlist_items,omitempty"`
 	IsPlaylist    bool          `json:"is_playlist,omitempty"`
 	Fragments     int           `json:"fragments,omitempty"`
@@ -79,6 +80,8 @@ type JobSnapshot struct {
 	Stage       string  `json:"stage"`
 	Phase       string  `json:"phase,omitempty"` // "download" | "convert"
 	Percent     float64 `json:"percent"`
+	DLPercent   float64 `json:"dl_percent,omitempty"`
+	CVPercent   float64 `json:"cv_percent,omitempty"`
 	Speed       string  `json:"speed,omitempty"`
 	SpeedBPS    float64 `json:"speed_bps,omitempty"`
 	ETA         string  `json:"eta,omitempty"`
@@ -383,10 +386,21 @@ func buildYTDLPArgs(ytArgs DownloadArgs, kind, ext, folderPath, ffDir, denoPath,
 	if frags > 8 {
 		frags = 8
 	}
+	qTag := ""
+	qNorm := strings.ToLower(strings.TrimSpace(ytArgs.Quality))
+	if ytArgs.Trim != nil {
+		qTag = fmt.Sprintf(" [clip %s-%s]", compactClipTime(ytArgs.Trim.Start), compactClipTime(ytArgs.Trim.End))
+	} else if kind == "audio" && qNorm != "" && qNorm != "best" && qNorm != "lossless" {
+		qTag = fmt.Sprintf(" [%sk]", qNorm)
+	} else if kind == "video" && qNorm != "" && qNorm != "best" {
+		qTag = fmt.Sprintf(" [%s]", qNorm)
+	}
 	cmdArgs := []string{
 		"--ignore-config",
 		"--no-color",
 		"--no-warnings",
+		"--no-quiet",
+		"--progress",
 		"--newline",
 		"--continue",
 		"--http-chunk-size", "10M",
@@ -394,8 +408,10 @@ func buildYTDLPArgs(ytArgs DownloadArgs, kind, ext, folderPath, ffDir, denoPath,
 		"--windows-filenames",
 		"--trim-filenames", "120",
 		"--progress-template", "download:RCSAVER|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.status)s",
+		"--progress-template", "postprocess:RCSAVER_PP|%(progress.status)s|%(progress.postprocessor)s",
+		"--postprocessor-args", "ffmpeg:-stats -loglevel warning",
 		"--print", "after_move:RCSAVER_FILE|%(filepath)s",
-		"--output", filepath.Join(folderPath, "%(title)s [%(id)s].%(ext)s"),
+		"--output", filepath.Join(folderPath, "%(title)s [%(id)s]"+qTag+".%(ext)s"),
 	}
 	if ffDir != "" {
 		cmdArgs = append(cmdArgs, "--ffmpeg-location", ffDir)
@@ -547,6 +563,10 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 	if args.Trim != nil && args.Trim.End > args.Trim.Start {
 		clipDur = args.Trim.End - args.Trim.Start
 	}
+	targetDur := clipDur
+	if targetDur <= 0 && args.Duration > 0 {
+		targetDur = args.Duration
+	}
 
 	finalFile := ""
 	var wg sync.WaitGroup
@@ -561,7 +581,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 			if line == "" {
 				continue
 			}
-			// Parse live ffmpeg progress when --download-sections trims directly via ffmpeg.
+			// Parse live ffmpeg progress during direct trim OR post-processing convert/merge.
 			if secs, ok := parseFFmpegSeconds(line); ok {
 				pct := 0.0
 				etaStr := ""
@@ -573,17 +593,27 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 				if m := reFFSize.FindStringSubmatch(line); len(m) == 2 && m[1] != "N/A" {
 					sizeStr = m[1]
 				}
-				if clipDur > 0 {
-					pct = (secs / clipDur) * 100
+				if targetDur > 0 {
+					pct = (secs / targetDur) * 100
 					if pct > 99 {
 						pct = 99
 					}
-					etaStr = fmtMMSSFloat(secs, clipDur)
+					etaStr = fmtMMSSFloat(secs, targetDur)
 				}
 				job.mu.Lock()
-				if clipDur > 0 {
+				if clipDur > 0 && job.snap.Phase != "convert" {
 					job.snap.Percent = pct
+					job.snap.DLPercent = pct
 					job.snap.Stage = "trimming"
+					job.snap.Phase = "download"
+				} else if job.snap.Phase == "convert" || job.snap.Stage == "merging" || job.snap.Stage == "extracting" || job.snap.Stage == "converting" {
+					job.snap.Phase = "convert"
+					job.snap.DLPercent = 100
+					job.snap.Percent = pct
+					job.snap.CVPercent = pct
+					if job.snap.Stage == "processing" || job.snap.Stage == "downloading" {
+						job.snap.Stage = "converting"
+					}
 				} else {
 					job.snap.Stage = "processing"
 				}
@@ -655,14 +685,18 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 					pct = 100
 				}
 				job.mu.Lock()
-				if statusStr == "finished" || pct >= job.snap.Percent || job.snap.StreamIndex != streamIdx {
-					job.snap.Percent = pct
+				if statusStr == "finished" || pct >= job.snap.DLPercent || job.snap.StreamIndex != streamIdx {
+					job.snap.DLPercent = pct
 				}
-				job.snap.Phase = "download"
 				if statusStr == "finished" {
+					job.snap.DLPercent = 100
+					job.snap.Percent = 0
+					job.snap.CVPercent = 0
 					job.snap.SpeedBPS = 0
 					job.snap.Phase = "convert"
 				} else {
+					job.snap.Phase = "download"
+					job.snap.Percent = pct
 					job.snap.SpeedBPS = spdBytes
 				}
 				job.snap.Downloaded = humanBytes(dlBytes)
@@ -692,6 +726,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 			}
 			job.mu.Lock()
 			job.snap.Percent = pct
+			job.snap.DLPercent = pct
 			job.snap.Phase = "download"
 			job.snap.Speed = speed
 			job.snap.ETA = eta
@@ -702,6 +737,35 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 			}
 			job.mu.Unlock()
 			emitThrottled(false)
+		} else if strings.HasPrefix(line, "RCSAVER_PP|") {
+			parts := strings.Split(line, "|")
+			ppStatus := ""
+			ppName := ""
+			if len(parts) >= 2 {
+				ppStatus = strings.ToLower(strings.TrimSpace(parts[1]))
+			}
+			if len(parts) >= 3 {
+				ppName = strings.ToLower(strings.TrimSpace(parts[2]))
+			}
+			stage := "converting"
+			if strings.Contains(ppName, "merger") || strings.Contains(ppName, "fixup") {
+				stage = "merging"
+			} else if strings.Contains(ppName, "extractaudio") {
+				stage = "extracting"
+			} else if strings.Contains(ppName, "embed") {
+				stage = "finishing"
+			}
+			job.mu.Lock()
+			job.snap.Phase = "convert"
+			job.snap.DLPercent = 100
+			job.snap.SpeedBPS = 0
+			job.snap.Stage = stage
+			if ppStatus == "finished" {
+				job.snap.CVPercent = 100
+				job.snap.Percent = 100
+			}
+			job.mu.Unlock()
+			emitThrottled(true)
 		} else if strings.HasPrefix(line, "RCSAVER_FILE|") {
 			p := strings.TrimPrefix(line, "RCSAVER_FILE|")
 			finalFile = filepath.Base(p)
@@ -709,11 +773,11 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 			job.snap.Filename = finalFile
 			job.mu.Unlock()
 		} else if strings.Contains(line, "[Merger]") || strings.Contains(line, "[Fixup") {
-			updateStagePhase(fw, job, "merging", "convert", 99)
+			updateStagePhase(fw, job, "merging", "convert", 0)
 		} else if strings.Contains(line, "[ExtractAudio]") {
-			updateStagePhase(fw, job, "extracting", "convert", 99)
+			updateStagePhase(fw, job, "extracting", "convert", 0)
 		} else if strings.Contains(line, "[EmbedThumbnail]") || strings.Contains(line, "[EmbedSubtitle]") {
-			updateStagePhase(fw, job, "finishing", "convert", 99)
+			updateStagePhase(fw, job, "finishing", "convert", 90)
 		} else if strings.Contains(line, "[download] Destination:") {
 			streamIdx++
 			job.mu.Lock()
@@ -763,6 +827,14 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 
 func fmtMMSSFloat(cur, total float64) string {
 	return fmt.Sprintf("%02d:%02d/%02d:%02d", int(cur)/60, int(cur)%60, int(total)/60, int(total)%60)
+}
+
+func compactClipTime(sec float64) string {
+	s := int(sec + 0.5)
+	if s < 0 {
+		s = 0
+	}
+	return fmt.Sprintf("%02dm%02ds", s/60, s%60)
 }
 
 func runLocalFileFFmpeg(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *FrameWriter, job *ActiveJob, args DownloadArgs, kind, ext string, folder FolderEntry) (map[string]any, error) {
@@ -870,10 +942,12 @@ func updateStagePhase(fw *FrameWriter, job *ActiveJob, stage, phase string, pct 
 	if phase != "" {
 		job.snap.Phase = phase
 		if phase == "convert" {
+			job.snap.DLPercent = 100
+			job.snap.CVPercent = pct
 			job.snap.SpeedBPS = 0
 		}
 	}
-	if pct > job.snap.Percent {
+	if phase == "convert" || pct > job.snap.Percent {
 		job.snap.Percent = pct
 	}
 	job.mu.Unlock()
@@ -922,7 +996,9 @@ func RunConvertFile(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *
 	base := strings.TrimSuffix(filepath.Base(inPath), filepath.Ext(inPath))
 	tag := "_converted"
 	if args.Trim != nil {
-		tag = "_trimmed"
+		tag = fmt.Sprintf("_clip_%s-%s", compactClipTime(args.Trim.Start), compactClipTime(args.Trim.End))
+	} else if q := strings.ToLower(strings.TrimSpace(args.Quality)); q != "" && q != "original" && q != "lossless" && q != "best" {
+		tag = "_" + q
 	}
 	outPath := uniqueOutputPath(filepath.Join(folder.Path, fmt.Sprintf("%s%s.%s", base, tag, ext)))
 
@@ -989,6 +1065,8 @@ func RunConvertFile(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *
 			job.mu.Lock()
 			job.snap.Stage = "converting"
 			job.snap.Phase = "convert"
+			job.snap.DLPercent = 100
+			job.snap.CVPercent = pct
 			job.snap.Percent = pct
 			job.snap.Speed = spd
 			job.mu.Unlock()

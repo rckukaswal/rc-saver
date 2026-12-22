@@ -60,6 +60,8 @@ func (s *Server) Dispatch(ctx context.Context, req Request) {
 		s.handleDeleteFile(req)
 	case "convert_file":
 		s.handleConvertFile(ctx, req)
+	case "check_files":
+		s.handleCheckFiles(req)
 	case "info":
 		s.handleInfo(ctx, req)
 	case "preview_stream":
@@ -426,6 +428,39 @@ func (s *Server) handleConvertFile(parentCtx context.Context, req Request) {
 		return
 	}
 	_ = s.fw.ReplyOK(req.ID, res)
+}
+
+func (s *Server) handleCheckFiles(req Request) {
+	var args struct {
+		Items []struct {
+			ID       string `json:"id"`
+			FolderID string `json:"folder_id"`
+			File     string `json:"file"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(req.Args, &args); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrBadArgs, "Invalid check_files request")
+		return
+	}
+	items := args.Items
+	if len(items) > 500 {
+		items = items[:500]
+	}
+	missing := make([]string, 0)
+	for _, it := range items {
+		if strings.TrimSpace(it.ID) == "" || strings.TrimSpace(it.File) == "" {
+			continue
+		}
+		folder, ok := s.cfg.ResolveFolder(it.FolderID)
+		if !ok {
+			missing = append(missing, it.ID)
+			continue
+		}
+		if _, err := ResolveSafeChild(folder.Path, it.File, true); err != nil {
+			missing = append(missing, it.ID)
+		}
+	}
+	_ = s.fw.ReplyOK(req.ID, map[string]any{"missing": missing})
 }
 
 func (s *Server) handleInfo(ctx context.Context, req Request) {

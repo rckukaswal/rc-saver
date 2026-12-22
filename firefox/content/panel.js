@@ -5,7 +5,7 @@
   window.__RC_SAVER_LOADED__ = true;
 
   const EXTENSION_ID = "rc-saver@rcsaver.local";
-  const APP_VERSION = "1.1.0";
+  const APP_VERSION = "1.1.1";
   const STANDALONE = Boolean(window.__RC_SAVER_STANDALONE__);
 
   // Direct GitHub Releases download links (used by Install, Update helper, and Fresh install).
@@ -254,7 +254,11 @@
     jobs: [],
     parallelCount: 4,
     splitConvert: true,
-    queueTab: "active", // active | queued | done | failed
+    queueTab: "active", // all | active | queued | done | failed
+    desktopNotify: true,
+    missingIds: new Set(),
+    toastTimer: null,
+    activeBlobUrl: "",
     volume: 1,
     muted: false,
     fileQuery: "",
@@ -392,9 +396,11 @@
   const panel = el("div", { id: "panel", class: STANDALONE ? "standalone" : state.pos, role: "dialog", "aria-label": "RC Saver" });
   if (!state.open) panel.hidden = true;
   const viewRoot = el("div", { id: "rc-view-root", style: "display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden" });
+  const toastEl = el("div", { id: "rc-toast", class: "rc-toast", role: "status", "aria-live": "polite", hidden: true });
   const popMenu = el("div", { id: "rc-menu", class: "rc-pop", hidden: true });
   const popSheet = el("div", { id: "rc-sheet", class: "rc-pop rc-sheet", hidden: true });
   panel.appendChild(viewRoot);
+  panel.appendChild(toastEl);
   panel.appendChild(popMenu);
   panel.appendChild(popSheet);
   shadow.appendChild(backdrop);
@@ -696,10 +702,59 @@
     return new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   }
 
+  function showToast(text, kind = "info", durationMs = 4500) {
+    if (!text) return;
+    if (state.toastTimer) { clearTimeout(state.toastTimer); state.toastTimer = null; }
+    toastEl.innerHTML = "";
+    toastEl.className = `rc-toast ${kind === "ok" ? "ok" : (kind === "err" ? "err" : "")}`;
+    const ic = kind === "ok" ? "i-check" : (kind === "err" ? "i-alert" : "i-info");
+    toastEl.appendChild(svgEl(ic, "i s"));
+    toastEl.appendChild(el("span", { class: "t-msg", text, title: text }));
+    toastEl.appendChild(el("button", {
+      class: "ic",
+      "aria-label": "Dismiss notification",
+      onclick: () => { toastEl.hidden = true; },
+    }, svgEl("i-cx", "i s")));
+    toastEl.hidden = false;
+    if (durationMs > 0) {
+      state.toastTimer = setTimeout(() => { toastEl.hidden = true; }, durationMs);
+    }
+  }
+
+  function sendDesktopNotification(title, message) {
+    if (!state.desktopNotify) return;
+    if (!state.open || document.hidden) {
+      bgSend({ type: "RC_NOTIFY", title, message });
+    }
+  }
+
   function closeOverlays() {
-    popSheet.querySelectorAll("video, audio").forEach((m) => { try { m.pause(); } catch {} });
+    popSheet.querySelectorAll("video, audio").forEach((m) => { try { m.pause(); m.removeAttribute("src"); m.load(); } catch {} });
+    if (state.activeBlobUrl) {
+      try { URL.revokeObjectURL(state.activeBlobUrl); } catch {}
+      state.activeBlobUrl = "";
+    }
     popMenu.hidden = true;
     popSheet.hidden = true;
+  }
+
+  async function checkMissingFiles() {
+    if (state.helperStatus !== "connected") return;
+    const candidates = state.history
+      .filter((it) => it && it.id && it.status === "done" && it.file && it.folder_id)
+      .slice(0, 200)
+      .map((it) => ({ id: it.id, folder_id: it.folder_id, file: it.file }));
+    if (!candidates.length) {
+      state.missingIds = new Set();
+      return;
+    }
+    const r = await helperCmd("check_files", { items: candidates });
+    if (r.ok && r.data && Array.isArray(r.data.missing)) {
+      state.missingIds = new Set(r.data.missing);
+      if (state.view === "history" || (state.view === "queue" && state.queueTab === "done")) {
+        renderFileListRows();
+      }
+    }
   }
 
   function stopPolling() {
@@ -978,8 +1033,13 @@
   }
 
   function formatProgressLine(d, fallbackPct) {
+    const isCv = d.phase === "convert" || ["merging", "extracting", "finishing", "converting"].includes(d.stage);
     const pctVal = (typeof d.percent === "number" && isFinite(d.percent)) ? d.percent : (fallbackPct || 0);
+    const dlPct = typeof d.dl_percent === "number" && isFinite(d.dl_percent) ? d.dl_percent : (isCv ? 100 : pctVal);
+    const cvPct = typeof d.cv_percent === "number" && isFinite(d.cv_percent) ? d.cv_percent : (isCv ? pctVal : 0);
     const pctInt = Math.round(pctVal);
+    const dlInt = Math.round(dlPct);
+    const cvInt = Math.round(cvPct);
     const streamPrefix = d.stream_index >= 2 ? "Audio 2/2" : (d.stream_index === 1 ? "Video 1/2" : "Downloading");
     const stageLabel = {
       starting: "Starting...",
@@ -989,22 +1049,30 @@
       downloading: `${streamPrefix} ${pctInt}%`,
       trimming: `Trimming ${pctInt}%`,
       processing: `Processing ${pctInt}%`,
-      merging: "Merging video + audio...",
-      converting: `Converting ${pctInt}%`,
-      extracting: "Extracting audio...",
-      finishing: "Embedding metadata...",
+      merging: cvInt > 0 ? `Merging ${cvInt}%` : "Merging video + audio...",
+      converting: `Converting ${cvInt}%`,
+      extracting: cvInt > 0 ? `Extracting audio ${cvInt}%` : "Extracting audio...",
+      finishing: cvInt > 0 ? `Embedding metadata ${cvInt}%` : "Embedding metadata...",
       done: "Done",
     }[d.stage] || d.stage || "Working...";
 
     const parts = [stageLabel];
-    if (d.speed && d.phase !== "convert") parts.push(d.speed);
+    if (d.speed && !isCv) parts.push(d.speed);
+    else if (d.speed && isCv) parts.push(d.speed);
     if (d.downloaded && d.size && d.stage === "downloading") parts.push(`${d.downloaded} / ${d.size}`);
     else if (d.size) parts.push(d.size);
     if (d.eta) parts.push(d.eta.includes("/") ? d.eta : `ETA ${d.eta}`);
-    if (d.phase === "convert") parts.push("slot freed");
+    if (isCv) {
+      parts.push(`DL ${dlInt}%`);
+      parts.push("slot freed");
+    }
+    const chipText = isCv ? `2/2 CV ${cvInt}%` : `1/2 DL ${dlInt}%`;
     return {
       pctVal,
-      phase: d.phase || (["merging", "extracting", "finishing", "converting"].includes(d.stage) ? "convert" : "download"),
+      dlPct,
+      cvPct,
+      chipText,
+      phase: isCv ? "convert" : "download",
       speedBps: Number(d.speed_bps) || 0,
       text: parts.join(" · "),
     };
@@ -1018,17 +1086,18 @@
         running++;
         if (j.phase === "convert") {
           converting++;
-          cvPctSum += 100;
+          dlPctSum += 50;
+          cvPctSum += Math.min(49, (Number(j.cvPercent) || Number(j.percent) || 0) * 0.5);
         } else {
           downloading++;
-          dlPctSum += Math.min(99, j.percent || 0);
+          dlPctSum += Math.min(49, (Number(j.dlPercent) || Number(j.percent) || 0) * 0.5);
           speedBps += Number(j.speedBps) || 0;
         }
       } else if (j.status === "queued") {
         queued++;
       } else if (j.status === "paused") {
         paused++;
-        dlPctSum += Math.min(99, j.percent || 0);
+        dlPctSum += Math.min(49, (Number(j.dlPercent) || Number(j.percent) || 0) * 0.5);
       } else if (j.status === "done") {
         done++;
         dlPctSum += 100;
@@ -1068,7 +1137,6 @@
 
   function updateQueueSummaryDOM() {
     const card = shadow.getElementById("rc-qsum-card");
-    const banner = shadow.getElementById("rc-qdone-banner");
     const dot = shadow.getElementById("rc-qdot");
     const spd = shadow.getElementById("rc-qspeed");
     const oPct = shadow.getElementById("rc-qopct");
@@ -1077,6 +1145,7 @@
     const counts = shadow.getElementById("rc-qcounts");
     const failBtn = shadow.getElementById("rc-qfailbtn");
     const pauseAllBtn = shadow.getElementById("rc-qpauseall");
+    const tAll = shadow.getElementById("rc-qtab-all");
     const tAct = shadow.getElementById("rc-qtab-active");
     const tQue = shadow.getElementById("rc-qtab-queued");
     const tDon = shadow.getElementById("rc-qtab-done");
@@ -1086,15 +1155,12 @@
     const doneHistCount = state.history.filter((h) => h.status === "done").length;
 
     if (card) card.hidden = c.active === 0;
-    if (banner) {
-      banner.hidden = !(c.active === 0 && c.done > 0);
-      banner.textContent = `All ${c.done} ${c.done === 1 ? "download" : "downloads"} completed`;
-    }
     const allPaused = c.active > 0 && c.running === 0 && c.queued === 0 && c.paused > 0;
     if (dot) dot.className = `q-dot${allPaused ? " paused" : ""}`;
     if (spd) {
+      const onlyCv = c.downloading === 0 && c.converting > 0 && c.paused === 0;
       spd.className = `q-speed${allPaused ? " paused" : ""}`;
-      spd.textContent = allPaused ? "Paused" : `Total: ${humanSpeed(c.speedBps)}`;
+      spd.textContent = allPaused ? "Paused" : (onlyCv ? `Converting (${c.converting})...` : `Total: ${humanSpeed(c.speedBps)}`);
     }
     if (oPct) oPct.textContent = `${c.overallPct}%`;
     if (dlSeg) dlSeg.style.width = `${c.dlBarPct.toFixed(1)}%`;
@@ -1113,11 +1179,14 @@
     }
     if (pauseAllBtn) {
       const hasRunningOrQueued = c.downloading > 0 || c.queued > 0;
-      pauseAllBtn.title = hasRunningOrQueued ? "Pause all" : "Resume all";
-      pauseAllBtn.setAttribute("aria-label", hasRunningOrQueued ? "Pause all" : "Resume all");
+      const onlyCv = !hasRunningOrQueued && c.paused === 0 && c.converting > 0;
+      pauseAllBtn.disabled = onlyCv;
+      pauseAllBtn.title = onlyCv ? "Converting — cannot pause" : (hasRunningOrQueued ? "Pause all" : "Resume all");
+      pauseAllBtn.setAttribute("aria-label", pauseAllBtn.title);
       const u = pauseAllBtn.querySelector("use");
-      if (u) u.setAttribute("href", hasRunningOrQueued ? "#i-pause" : "#i-play");
+      if (u) u.setAttribute("href", hasRunningOrQueued || onlyCv ? "#i-pause" : "#i-play");
     }
+    if (tAll) tAll.textContent = c.total > 0 ? String(c.total) : "";
     if (tAct) tAct.textContent = c.activeTabCount > 0 ? String(c.activeTabCount) : "";
     if (tQue) tQue.textContent = c.queued > 0 ? String(c.queued) : "";
     if (tDon) tDon.textContent = doneHistCount > 0 ? String(doneHistCount) : "";
@@ -1137,7 +1206,9 @@
     if (bar) bar.style.width = `${Math.max(0, Math.min(100, job.percent || 0))}%`;
     if (chip) {
       chip.className = `q-chip ${modeCls}`;
-      chip.textContent = job.status === "paused" ? "Paused" : (job.phase === "convert" ? "Converting" : "Downloading");
+      chip.textContent = job.status === "paused"
+        ? `Paused ${Math.round(job.percent || 0)}%`
+        : (job.phase === "convert" ? `2/2 CV ${Math.round(job.cvPercent || job.percent || 0)}%` : `1/2 DL ${Math.round(job.dlPercent || job.percent || 0)}%`);
     }
     if (pauseBtn) {
       const isCv = job.status === "running" && job.phase === "convert";
@@ -1154,7 +1225,7 @@
     updateQueueSummaryDOM();
   }
 
-  function createJobObject({ url, file_id, title, trim, format, quality, folder_id, kind = "download", convertArgs = null }) {
+  function createJobObject({ url, file_id, title, trim, format, quality, folder_id, duration = 0, kind = "download", convertArgs = null }) {
     return {
       id: `job_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
       kind, // download | convert
@@ -1166,6 +1237,7 @@
       quality: quality || state.quality,
       folder_id: folder_id || state.defaultFolderId,
       folder_label: "",
+      duration: Number(duration) || 0,
       subtitles: kind === "download" ? state.subtitles : false,
       thumbnail: kind === "download" ? state.thumbnail : false,
       trim: trim || null,
@@ -1174,6 +1246,8 @@
       phase: kind === "convert" ? "convert" : "download",
       stage: "queued",
       percent: 0,
+      dlPercent: kind === "convert" ? 100 : 0,
+      cvPercent: 0,
       speedBps: 0,
       pauseRequested: false,
       statusText: kind === "convert" ? "Preparing conversion..." : "Queued — waiting for slot...",
@@ -1227,6 +1301,7 @@
         folder_id: job.folder_id,
         subtitles: job.subtitles,
         thumbnail: job.thumbnail,
+        duration: job.duration || 0,
         fragments: 4,
       };
       if (job.file_id) args.file_id = job.file_id;
@@ -1305,6 +1380,14 @@
     }
 
     pumpQueue();
+    const qAfter = queueCounts();
+    if (qAfter.active === 0 && (qAfter.done > 0 || qAfter.failed > 0)) {
+      const msg = qAfter.failed > 0
+        ? `${qAfter.done} completed · ${qAfter.failed} failed`
+        : `All ${qAfter.done} ${qAfter.done === 1 ? "download" : "downloads"} completed`;
+      showToast(msg, qAfter.failed > 0 ? "err" : "ok", 5000);
+      sendDesktopNotification("RC Saver", msg);
+    }
     if (state.view === "queue" || state.view === "history" || state.activeJobId === job.id) {
       if (state.view === "queue" && state.queueTab === "done") renderFileListRows();
       else if (state.view === "history") renderFileListRows();
@@ -1319,7 +1402,7 @@
       const itemUrl = entry.url && /^https?:\/\//i.test(entry.url)
         ? entry.url
         : (entry.id ? `https://www.youtube.com/watch?v=${entry.id}` : state.url);
-      state.jobs.push(createJobObject({ url: itemUrl, title: entry.title, trim: null }));
+      state.jobs.push(createJobObject({ url: itemUrl, title: entry.title, duration: entry.duration || 0, trim: null }));
     }
     state.activeJobId = null;
     state.view = "queue";
@@ -1332,7 +1415,7 @@
     const trim = (state.trimOpen && state.trimEnd > state.trimStart)
       ? { start: Number(state.trimStart.toFixed(2)), end: Number(state.trimEnd.toFixed(2)), accurate: Boolean(state.trimAccurate) }
       : null;
-    const job = createJobObject({ url, file_id, title, trim, format, quality, folder_id });
+    const job = createJobObject({ url, file_id, title, trim, format, quality, folder_id, duration: state.duration || 0 });
     state.jobs.unshift(job);
     state.activeJobId = job.id;
     state.showUpdateFix = false;
@@ -1545,6 +1628,7 @@
                 const c = queueCounts();
                 if (c.active === 0 && c.failed > 0) state.queueTab = "failed";
                 else if (c.active === 0 && state.history.some((h) => h.status === "done")) state.queueTab = "done";
+                checkMissingFiles();
               }
               render();
             },
@@ -1559,7 +1643,10 @@
             closeOverlays();
             state.selectedIds.clear();
             state.view = state.view === "history" ? "main" : "history";
-            if (state.view === "history") await refreshHistoryState();
+            if (state.view === "history") {
+              await refreshHistoryState();
+              checkMissingFiles();
+            }
             render();
           },
         }, svgEl("i-hist")),
@@ -2737,8 +2824,7 @@
     const msg = el("div", { style: "font-size:12px;color:var(--tx2)", text: "This removes the saved file(s) from your folder and cannot be undone." });
     openSheet(title, [msg], [
       el("button", {
-        class: "pri",
-        style: "background:var(--dng)",
+        class: "pri dng",
         onclick: async () => {
           let deleted = 0;
           let failMsg = "";
@@ -2881,35 +2967,51 @@
     fo.onchange = fillQ;
     fillF();
 
-    // Preview box: streams source URL on demand (no file:// or local port), with OS player button.
+    // Preview box: zero open ports! Auto-streams source URL if saved, plus local file picker for offline preview.
     const vid = el("video", { playsinline: true, preload: "metadata", referrerpolicy: "no-referrer" });
     vid.volume = state.volume;
     vid.muted = state.muted;
     vid.hidden = true;
+    const localPicker = el("input", {
+      type: "file",
+      accept: "video/*,audio/*",
+      hidden: true,
+      onchange: (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        if (state.activeBlobUrl) { try { URL.revokeObjectURL(state.activeBlobUrl); } catch {} }
+        state.activeBlobUrl = URL.createObjectURL(f);
+        vid.src = state.activeBlobUrl;
+        vid.hidden = false;
+        ph.hidden = true;
+        vid.play().catch(() => {});
+      },
+    });
+    const phStatus = el("span", { text: item.url ? "Loading preview stream..." : "Pick the file to preview inside RC Saver, or open in OS player." });
     const ph = el("div", { class: "ph" }, [
-      el("span", { text: "Local file preview opens in your OS player." }),
-      el("div", { class: "row", style: "justify-content:center" }, [
+      phStatus,
+      localPicker,
+      el("div", { class: "row", style: "justify-content:center;flex-wrap:wrap" }, [
+        el("button", {
+          onclick: () => localPicker.click(),
+        }, [svgEl("i-up", "i s"), "Load local file"]),
         el("button", {
           onclick: () => helperCmd("open_file", { folder_id: item.folder_id, file: item.file }),
         }, [svgEl("i-play", "i s"), "Open in player"]),
-        item.url ? el("button", {
-          onclick: async () => {
-            const btn = ph.querySelector(".rc-stream-btn");
-            if (btn) btn.textContent = "Loading...";
-            const r = await helperCmd("preview_stream", { url: item.url });
-            if (r.ok && r.data && r.data.stream_url) {
-              vid.src = r.data.stream_url;
-              vid.hidden = false;
-              ph.hidden = true;
-              vid.play().catch(() => {});
-            } else if (btn) {
-              btn.textContent = "Stream unavailable";
-            }
-          },
-          class: "rc-stream-btn",
-        }, "Stream preview") : null,
       ]),
     ]);
+    if (item.url) {
+      helperCmd("preview_stream", { url: item.url }).then((r) => {
+        if (popSheet.hidden) return;
+        if (r.ok && r.data && r.data.stream_url && !vid.src) {
+          vid.src = r.data.stream_url;
+          vid.hidden = false;
+          ph.hidden = true;
+        } else if (!vid.src) {
+          phStatus.textContent = "Stream unavailable — load local file to trim inside RC Saver.";
+        }
+      });
+    }
 
     const fromInp = el("input", { type: "text", value: "0:00.000", "aria-label": "Start time" });
     const toInp = el("input", { type: "text", value: "1:00.000", "aria-label": "End time" });
@@ -3067,30 +3169,38 @@
     ev.stopPropagation();
     closeOverlays();
     popMenu.innerHTML = "";
+    const isMissing = state.missingIds.has(item.id);
     const top = el("div", { class: "rc-mtop" }, [
-      ["i-edit", "Rename", () => openRenameSheet(item)],
-      ["i-folder", "Show in folder", () => helperCmd("show_file", { folder_id: item.folder_id || state.defaultFolderId, file: item.file || "" })],
+      !isMissing ? ["i-edit", "Rename", () => openRenameSheet(item)] : ["i-edit", "Edit title", () => openRenameSheet(item)],
+      [isMissing ? "i-folder" : "i-folder", isMissing ? "Open folder" : "Show in folder", () => helperCmd(isMissing ? "open_folder" : "show_file", { folder_id: item.folder_id || state.defaultFolderId, file: item.file || "" })],
       ["i-link", "Copy link", () => copyLinksSheet([item])],
       ["i-minus", "Remove from list", () => dropHistoryItems([item.id])],
     ].map(([ic, tip, fn]) => el("button", { class: "qa", title: tip, "aria-label": tip, onclick: (e) => { e.stopPropagation(); closeOverlays(); fn(); } }, svgEl(ic, "i s"))));
     popMenu.appendChild(top);
     popMenu.appendChild(el("hr"));
     [
-      ["i-play", "Play", () => {
-        if (item.file && item.folder_id) helperCmd("open_file", { folder_id: item.folder_id, file: item.file });
-        else sayFileFooter("File not saved locally", 2500);
-      }],
-      ["i-cut", "Trim & Convert…", () => openTrimConvertSheet(item)],
+      !isMissing ? ["i-play", "Play", async () => {
+        if (item.file && item.folder_id) {
+          const r = await helperCmd("open_file", { folder_id: item.folder_id, file: item.file });
+          if (!r.ok && r.error && r.error.code === "FILE_DENIED") {
+            state.missingIds.add(item.id);
+            showToast("File is missing from folder", "err");
+            renderFileListRows();
+          }
+        } else showToast("File not saved locally", "info");
+      }] : null,
+      !isMissing ? ["i-cut", "Trim & Convert…", () => openTrimConvertSheet(item)] : null,
       ["i-dl", "Download again…", () => openDownloadAgainSheet(item)],
       ["i-globe", "Open source page", () => {
         if (item.url && /^https?:\/\//i.test(item.url)) window.open(item.url, "_blank", "noopener,noreferrer");
-        else sayFileFooter("No source URL available", 2500);
+        else showToast("No source URL available", "info");
       }],
-      null,
-      ["i-trash", "Delete file", () => openDeleteConfirmSheet([item]), "danger"],
-    ].forEach((entry) => {
-      if (!entry) { popMenu.appendChild(el("hr")); return; }
+      !isMissing ? null : null,
+      !isMissing ? ["i-trash", "Delete file", () => openDeleteConfirmSheet([item]), "danger"] : ["i-minus", "Remove missing entry", () => dropHistoryItems([item.id]), "danger"],
+    ].forEach((entry, idx, arr) => {
+      if (!entry) return;
       const [ic, label, fn, cls] = entry;
+      if (cls === "danger" && idx > 0) popMenu.appendChild(el("hr"));
       popMenu.appendChild(el("button", {
         class: cls || "",
         onclick: (e) => { e.stopPropagation(); closeOverlays(); fn(); },
@@ -3132,6 +3242,19 @@
       }
     }
 
+    const cleanBar = (refs && refs.cleanBar) || shadow.getElementById("rc-fl-clean");
+    const visMissing = vis.filter((x) => state.missingIds.has(x.id));
+    if (cleanBar) {
+      cleanBar.hidden = visMissing.length === 0;
+      if (visMissing.length > 0) {
+        cleanBar.innerHTML = "";
+        cleanBar.appendChild(el("span", { text: `${visMissing.length} missing from folder` }));
+        cleanBar.appendChild(el("button", {
+          onclick: () => dropHistoryItems(visMissing.map((x) => x.id)),
+        }, "Clean missing"));
+      }
+    }
+
     const prevScroll = listWrap.scrollTop;
     listWrap.innerHTML = "";
     listWrap.className = `scroll-list${n > 0 ? " selecting" : ""}`;
@@ -3140,11 +3263,17 @@
     } else {
       vis.forEach((it) => {
         const isSel = state.selectedIds.has(it.id);
-        const isAud = kindOfFormat(it.format || "") === "audio";
+        const isMissing = state.missingIds.has(it.id);
+        const fmtTag = String(it.format || "").toUpperCase();
+        const isAud = kindOfFormat(fmtTag) === "audio";
         const sz = humanSize(it.size_bytes);
         const metaParts = [];
         if (sz) metaParts.push(sz);
-        if (it.format) metaParts.push(String(it.format).toUpperCase());
+        if (it.quality && it.quality !== "best" && it.quality !== "original") {
+          metaParts.push(/^\d+$/.test(it.quality) ? `${it.quality} kbps` : it.quality);
+        }
+        if (it.file && /\[clip /i.test(it.file)) metaParts.push("Trimmed");
+        else if (it.file && /_converted\./i.test(it.file)) metaParts.push("Converted");
         if (it.status && it.status !== "done") metaParts.push(it.status);
         const dl = dateLabel(it.timestamp);
         if (dl) metaParts.push(dl);
@@ -3160,17 +3289,21 @@
             renderFileListRows();
           },
         });
-        const row = el("div", { class: `fl-item${isSel ? " sel" : ""}` }, [
+        const row = el("div", { class: `fl-item${isSel ? " sel" : ""}${isMissing ? " missing" : ""}` }, [
           el("div", { class: "fl-lead" }, [
             cb,
             el("span", { class: `fl-ico ${isAud ? "aud-ic" : "vid-ic"}` }, svgEl(isAud ? "i-music" : "i-film", "i s")),
           ]),
           el("div", { class: "fl-info" }, [
-            el("div", { class: "fl-name", text: it.title || it.file || "Untitled", title: it.title || it.file }),
+            el("div", { class: "fl-title-row" }, [
+              el("div", { class: "fl-name", text: it.title || it.file || "Untitled", title: it.file || it.title }),
+              fmtTag ? el("span", { class: `fl-fmt ${isAud ? "aud" : "vid"}`, text: fmtTag }) : null,
+              isMissing ? el("span", { class: "fl-miss", text: "Missing" }) : null,
+            ]),
             el("div", { class: `fl-meta${it.status === "failed" ? " err" : ""}`, text: metaParts.join(" · ") }),
           ]),
           el("div", { class: "fl-acts" }, [
-            it.folder_id && it.status === "done" ? el("button", {
+            it.folder_id && it.status === "done" && !isMissing ? el("button", {
               class: "ic",
               title: "Show in folder",
               "aria-label": "Show in folder",
@@ -3271,6 +3404,7 @@
         frow.hidden = !state.fileFilterOpen;
       },
     }, svgEl("i-filter", "i s"));
+    const cleanBar = el("div", { id: "rc-fl-clean", class: "fl-clean-bar", hidden: true });
     const listWrap = el("div", {
       id: "rc-fl-list",
       class: "scroll-list",
@@ -3294,10 +3428,11 @@
         fBtn,
       ]),
       frow,
+      cleanBar,
       listWrap,
       foot,
     ]);
-    renderFileListRows({ listWrap, selBar, fBtn, rBtn: resetBtn, foot });
+    renderFileListRows({ listWrap, selBar, fBtn, rBtn: resetBtn, cleanBar, foot });
     return wrap;
   }
 
@@ -3376,17 +3511,12 @@
       ]),
     ]);
 
-    const doneBanner = el("div", {
-      id: "rc-qdone-banner",
-      class: "q-done-banner",
-      hidden: !(c.active === 0 && c.done > 0),
-    }, [svgEl("i-check", "i s"), `All ${c.done} ${c.done === 1 ? "download" : "downloads"} completed`]);
-
     const tabs = el("div", { class: "q-tabs", role: "tablist" }, [
+      ["all", "All", c.total, "rc-qtab-all"],
       ["active", "Active", c.activeTabCount, "rc-qtab-active"],
-      ["queued", "Queued", c.queued, "rc-qtab-queued"],
+      ["queued", "Wait", c.queued, "rc-qtab-queued"],
       ["done", "Done", doneHistCount, "rc-qtab-done"],
-      ["failed", "Failed", c.failed, "rc-qtab-failed"],
+      ["failed", "Fail", c.failed, "rc-qtab-failed"],
     ].map(([id, label, count, spanId]) => el("button", {
       class: `q-tab${state.queueTab === id ? " on" : ""}`,
       role: "tab",
@@ -3395,13 +3525,87 @@
         closeOverlays();
         state.selectedIds.clear();
         state.queueTab = id;
+        if (id === "done") checkMissingFiles();
         render();
       },
     }, [label, el("span", { id: spanId, class: "tc", text: count > 0 ? String(count) : "" })])));
 
+    const renderActiveCard = (j) => {
+      const isPz = j.status === "paused";
+      const isCv = j.status === "running" && j.phase === "convert";
+      const modeCls = isPz ? "pz" : (isCv ? "cv" : "dl");
+      const chipText = isPz
+        ? `Paused ${Math.round(j.percent || 0)}%`
+        : (isCv ? `2/2 CV ${Math.round(j.cvPercent || j.percent || 0)}%` : `1/2 DL ${Math.round(j.dlPercent || j.percent || 0)}%`);
+      return el("div", { class: "q-item" }, [
+        el("div", { class: "q-item-hd" }, [
+          el("b", { text: j.title, title: j.title }),
+          el("span", { id: `jq-chip-${j.id}`, class: `q-chip ${modeCls}`, text: chipText }),
+        ]),
+        el("div", { class: "q-bar-row" }, [
+          el("div", { id: `jq-barwrap-${j.id}`, class: `pbar ${modeCls}` }, el("div", { id: `jq-bar-${j.id}`, style: `width:${Math.max(0, Math.min(100, j.percent || 0))}%` })),
+          el("button", {
+            id: `jq-pbtn-${j.id}`,
+            class: `q-cbtn${isPz ? " resume" : ""}`,
+            disabled: isCv,
+            title: isCv ? "Converting — cannot pause" : (isPz ? "Resume" : "Pause"),
+            "aria-label": isCv ? "Converting" : (isPz ? "Resume" : "Pause"),
+            onclick: () => (isPz ? resumeJob(j.id) : pauseJob(j.id)),
+          }, svgEl(isPz ? "i-play" : "i-pause", "i s")),
+          el("button", {
+            class: "q-cbtn cancel",
+            title: "Cancel",
+            "aria-label": "Cancel",
+            onclick: () => cancelJob(j.id),
+          }, svgEl("i-cx", "i s")),
+        ]),
+        el("div", { id: `jq-meta-${j.id}`, class: "q-meta", text: j.statusText }),
+      ]);
+    };
+
     let body;
     if (state.queueTab === "done") {
       body = renderFileListSection(false);
+    } else if (state.queueTab === "all") {
+      const aList = state.jobs.filter((j) => j.status === "running" || j.status === "paused");
+      const qList = state.jobs.filter((j) => j.status === "queued");
+      const fList = state.jobs.filter((j) => j.status === "failed" || j.status === "cancelled");
+      const dList = state.jobs.filter((j) => j.status === "done");
+      body = el("div", { class: "scroll-list" }, state.jobs.length === 0
+        ? el("p", { class: "lead", style: "margin:24px 12px;text-align:center", text: "Current session queue is empty. Open Done or History for past downloads." })
+        : [
+            aList.length ? el("div", { class: "q-sec-hdr", text: `Active (${aList.length})` }) : null,
+            aList.length ? el("div", { class: "q-list-pad", style: "padding-top:4px;padding-bottom:2px" }, aList.map(renderActiveCard)) : null,
+            qList.length ? el("div", { class: "q-sec-hdr", text: `Waiting (${qList.length})` }) : null,
+            ...qList.map((j) => el("div", { class: "q-row" }, [
+              el("div", { class: "q-row-info" }, [el("b", { text: j.title, title: j.title }), el("small", { text: `${String(j.format || "").toUpperCase()} · ${j.quality || "best"} · Waiting` })]),
+              el("div", { class: "q-row-acts" }, [
+                el("button", { class: "ic", title: "Move to top", "aria-label": "Move to top", onclick: () => moveJobTop(j.id) }, svgEl("i-up2", "i s")),
+                el("button", { class: "ic", style: "color:var(--dng)", title: "Cancel", "aria-label": "Cancel", onclick: () => cancelJob(j.id) }, svgEl("i-cx", "i s")),
+              ]),
+            ])),
+            fList.length ? el("div", { class: "q-sec-hdr", style: "color:var(--dng)", text: `Failed (${fList.length})` }) : null,
+            ...fList.map((j) => el("div", { class: "q-row" }, [
+              el("div", { class: "q-row-info" }, [el("b", { text: j.title, title: j.title }), el("small", { class: "err", text: j.error || j.statusText || "Failed" })]),
+              el("div", { class: "q-row-acts" }, [
+                el("button", { class: "ic", title: "Retry", "aria-label": "Retry", onclick: () => retryJob(j.id) }, svgEl("i-ref", "i s")),
+                el("button", { class: "ic", title: "Remove", "aria-label": "Remove", onclick: () => { state.jobs = state.jobs.filter((x) => x.id !== j.id); render(); } }, svgEl("i-cx", "i s")),
+              ]),
+            ])),
+            dList.length ? el("div", { class: "q-sec-hdr", text: `Completed this session (${dList.length})` }) : null,
+            ...dList.map((j) => el("div", { class: "q-row" }, [
+              el("div", { class: "q-row-info" }, [
+                el("div", { class: "fl-title-row" }, [
+                  el("b", { text: j.title, title: j.file || j.title }),
+                  j.format ? el("span", { class: `fl-fmt ${kindOfFormat(j.format) === "audio" ? "aud" : "vid"}`, text: String(j.format).toUpperCase() }) : null,
+                ]),
+                el("small", { text: [humanSize(j.sizeBytes), "Done"].filter(Boolean).join(" · ") }),
+              ]),
+              j.folder_id ? el("div", { class: "q-row-acts" }, [
+                el("button", { class: "ic", title: "Show in folder", "aria-label": "Show in folder", onclick: () => helperCmd("show_file", { folder_id: j.folder_id, file: j.file || "" }) }, svgEl("i-folder", "i s")),
+              ]) : null,
+            ])),
+          ]);
     } else if (state.queueTab === "queued") {
       const qList = state.jobs.filter((j) => j.status === "queued");
       body = el("div", { class: "scroll-list" }, qList.length === 0
@@ -3443,39 +3647,11 @@
       const aList = state.jobs.filter((j) => j.status === "running" || j.status === "paused");
       body = el("div", { class: "scroll-list q-list-pad" }, aList.length === 0
         ? el("p", { class: "lead", style: "margin:24px 8px;text-align:center", text: c.queued > 0 ? "Starting queued items..." : "No active downloads. Queue videos or a playlist to download in parallel." })
-        : aList.map((j) => {
-            const isPz = j.status === "paused";
-            const isCv = j.status === "running" && j.phase === "convert";
-            const modeCls = isPz ? "pz" : (isCv ? "cv" : "dl");
-            return el("div", { class: "q-item" }, [
-              el("div", { class: "q-item-hd" }, [
-                el("b", { text: j.title, title: j.title }),
-                el("span", { id: `jq-chip-${j.id}`, class: `q-chip ${modeCls}`, text: isPz ? "Paused" : (isCv ? "Converting" : "Downloading") }),
-              ]),
-              el("div", { class: "q-bar-row" }, [
-                el("div", { id: `jq-barwrap-${j.id}`, class: `pbar ${modeCls}` }, el("div", { id: `jq-bar-${j.id}`, style: `width:${Math.max(0, Math.min(100, j.percent || 0))}%` })),
-                el("button", {
-                  id: `jq-pbtn-${j.id}`,
-                  class: `q-cbtn${isPz ? " resume" : ""}`,
-                  disabled: isCv,
-                  title: isCv ? "Converting — cannot pause" : (isPz ? "Resume" : "Pause"),
-                  "aria-label": isCv ? "Converting" : (isPz ? "Resume" : "Pause"),
-                  onclick: () => (isPz ? resumeJob(j.id) : pauseJob(j.id)),
-                }, svgEl(isPz ? "i-play" : "i-pause", "i s")),
-                el("button", {
-                  class: "q-cbtn cancel",
-                  title: "Cancel",
-                  "aria-label": "Cancel",
-                  onclick: () => cancelJob(j.id),
-                }, svgEl("i-cx", "i s")),
-              ]),
-              el("div", { id: `jq-meta-${j.id}`, class: "q-meta", text: j.statusText }),
-            ]);
-          }));
+        : aList.map(renderActiveCard));
     }
 
     return el("div", { class: "view-shell" }, [
-      el("div", { class: "q-top-wrap" }, [sumCard, doneBanner]),
+      el("div", { class: "q-top-wrap", hidden: c.active === 0 }, [sumCard]),
       tabs,
       body,
     ]);
@@ -3597,6 +3773,22 @@
           }, [svgEl(ic, "i"), label]))),
           el("p", { class: "help", text: "Dock RC Saver to the left or right of the page, or open it as a centered popup." }),
         ]) : null,
+        el("div", { style: "margin-top:18px" }, [
+          el("p", { class: "sh", text: "Notifications" }),
+          el("div", { class: "card" }, [
+            el("label", { class: "sw-row" }, [
+              el("input", {
+                type: "checkbox",
+                checked: state.desktopNotify,
+                onchange: (e) => {
+                  state.desktopNotify = e.target.checked;
+                  savePref({ rc_notify: state.desktopNotify });
+                },
+              }),
+              "Desktop notification when downloads finish",
+            ]),
+          ]),
+        ]),
       ]);
     }
 
@@ -3811,6 +4003,8 @@
           const prevPhase = job.phase;
           const info = formatProgressLine(d, job.percent);
           job.percent = info.pctVal;
+          job.dlPercent = info.dlPct;
+          job.cvPercent = info.cvPct;
           job.phase = info.phase;
           job.speedBps = info.speedBps;
           job.stage = d.stage || job.stage;
@@ -3859,12 +4053,13 @@
 
   // Load saved preferences & boot
   (async () => {
-    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_parallel", "rc_split_convert"] });
+    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_parallel", "rc_split_convert", "rc_notify"] });
     if (prefs.ok && prefs.data) {
       applyTheme(prefs.data.rc_theme || "");
       if (prefs.data.rc_pos) state.pos = prefs.data.rc_pos;
       if (prefs.data.rc_parallel) state.parallelCount = Math.max(1, Math.min(6, Number(prefs.data.rc_parallel) || 4));
       if (typeof prefs.data.rc_split_convert === "boolean") state.splitConvert = prefs.data.rc_split_convert;
+      if (typeof prefs.data.rc_notify === "boolean") state.desktopNotify = prefs.data.rc_notify;
     }
     await refreshHistoryState();
     if (STANDALONE) {

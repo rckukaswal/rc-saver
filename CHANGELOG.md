@@ -2,6 +2,20 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.1.1] - 2026-12-22
+
+### Fixed
+- **Live progress stuck at `2%` (`Preparing...`):** `--print after_move:...` in `yt-dlp` implicitly enables `--quiet`, which suppressed progress and post-processor lines. Added `--no-quiet`, `--progress`, `postprocess` progress template (`RCSAVER_PP|`), and `ffmpeg -stats` so live download %, speed, ETA, and convert % update smoothly in real time.
+- **Invisible `Save` button in Light mode (`Trim & Convert…`):** fixed CSS specificity where `.rc-pop button { background: transparent }` overrode `button.pri`. Primary (`Save`, `Download`), secondary (`Close`), and danger (`Delete`) buttons are now crisp in both Light and Dark themes.
+- **In-panel `Trim & Convert…` video preview (zero open ports):** auto-loads `preview_stream` when a source URL exists, and adds a `Load local file` picker (`URL.createObjectURL`) so offline/exact saved files play and trim smoothly inside RC Saver without opening any localhost port.
+
+### Added
+- **2-step live progress:** clear `1/2 DL XX%` (blue) → `2/2 CV XX%` (amber) step chips with separate `dl_percent` / `cv_percent` tracking.
+- **Floating top toast + optional desktop notification:** replaces the static green completion banner with a zero-layout-shift floating top toast (`4.5s` auto-dismiss) plus optional browser notifications (`Settings > Appearance`).
+- **5-tab Downloads Queue (`All | Active | Wait | Done | Fail`):** `All` displays the current session queue grouped by Active, Waiting, Failed, and Completed.
+- **Missing local file detection (`check_files`):** flags entries removed/moved outside RC Saver with a `Missing` badge, adapts the `⋮` menu (`Open folder`, `Download again…`, `Remove missing entry`), and adds a one-click `Clean missing` bar (with 6s `Undo`).
+- **Multi-format badges & smart filename tags:** shows crisp `[MP4]` / `[MP3]` pills right beside Done/History titles (plus `Trimmed` / `Converted` / quality details), and adds clean disk tags (`[720p]`, `[320k]`, `[clip MMmSSs-MMmSSs]`) when non-default quality or trimming is selected.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added
