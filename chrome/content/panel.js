@@ -2494,8 +2494,9 @@
       : `Full ${kind}`;
 
     const pageVideo = (!STANDALONE && state.src === "tab") ? findPageVideo() : null;
-    const hasNativeStream = Boolean(state.previewStreamUrl && state.previewStreamFor === state.url);
-    const canPreviewNative = Boolean(pageVideo || hasNativeStream || state.mediaType === "video" || state.mediaType === "list");
+    const isPastedYouTube = state.platform === "YouTube" && !pageVideo && !isDirectVideo && state.mediaType !== "file" && state.mediaType !== "wa";
+    const hasNativeStream = !isPastedYouTube && Boolean(state.previewStreamUrl && state.previewStreamFor === state.url);
+    const canPreviewNative = Boolean(pageVideo || hasNativeStream || (!isPastedYouTube && (state.mediaType === "video" || state.mediaType === "list")));
 
     const attachPreviewListeners = (v) => {
       v.addEventListener("timeupdate", () => {
@@ -2596,6 +2597,10 @@
     };
 
     const playOrPreview = (previewOnlyClip = false) => {
+      if (isPastedYouTube) {
+        if (state.url && /^https?:\/\//i.test(state.url)) window.open(state.url, "_blank", "noopener,noreferrer");
+        return;
+      }
       const pv = activePreviewVideo();
       if (pv) {
         if (previewOnlyClip && state.trimOpen && state.trimEnd > state.trimStart) {
@@ -2660,13 +2665,24 @@
         : (state.mediaType === "file" ? "Local" : state.quality);
     vidChildren.push(el("span", { class: "tag", style: "left:10px;top:10px", text: state.mediaType === "file" ? "Local file" : state.platform }));
     vidChildren.push(el("span", { id: "rc-badge", class: "tag", "data-default-text": defaultBadgeText, style: "right:10px;top:10px;background:var(--acc)", text: badgeText }));
-    vidChildren.push(el("button", {
-      id: "big",
-      "aria-label": state.pagePlaying ? "Pause video" : "Play video",
-      title: pageVideo ? "Play / pause live tab video" : "Play preview inside RC Saver",
-      style: hasNativeStream && state.pagePlaying ? "opacity:0;pointer-events:none" : undefined,
-      onclick: () => playOrPreview(false),
-    }, svgEl(state.pagePlaying ? "i-pause" : "i-play", "i")));
+    if (isPastedYouTube) {
+      vidChildren.push(el("button", {
+        class: "open-yt-btn",
+        title: "Open this video on YouTube to play with live mirror & trim",
+        "aria-label": "Open on YouTube",
+        onclick: () => {
+          if (state.url && /^https?:\/\//i.test(state.url)) window.open(state.url, "_blank", "noopener,noreferrer");
+        },
+      }, [svgEl("i-globe", "i s"), "Open on YouTube"]));
+    } else {
+      vidChildren.push(el("button", {
+        id: "big",
+        "aria-label": state.pagePlaying ? "Pause video" : "Play video",
+        title: pageVideo ? "Play / pause live tab video" : "Play preview inside RC Saver",
+        style: hasNativeStream && state.pagePlaying ? "opacity:0;pointer-events:none" : undefined,
+        onclick: () => playOrPreview(false),
+      }, svgEl(state.pagePlaying ? "i-pause" : "i-play", "i")));
+    }
 
     const ctl = el("div", { class: "ctl" }, [
       state.duration > 0 ? renderTrimControls() : null,

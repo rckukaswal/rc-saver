@@ -523,6 +523,28 @@ label.t { display: block; font-size: 12px; font-weight: 500; color: var(--tx2); 
   border: 0;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
 }
+.open-yt-btn {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 99px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(15, 18, 24, 0.86);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(4px);
+}
+.open-yt-btn:hover:not(:disabled) {
+  background: var(--acc);
+  border-color: var(--acc);
+}
 .vid canvas.mirror {
   position: absolute;
   inset: 0;
