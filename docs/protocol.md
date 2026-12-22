@@ -49,6 +49,7 @@ Final reply:
 | `delete_file` | Permanently deletes a regular file inside a registered `folder_id` (refuses directories and symlinks) |
 | `convert_file` | Offline `ffmpeg` trim/convert/extract on a saved file (`va`, `a`, `v` modes; 8 video + 9 audio formats; streams progress) |
 | `check_files` | Batch existence check (`os.Lstat` inside `ResolveSafeChild`) for up to 500 saved items; returns `{ missing: [...] }` |
+| `player_time` | Linux-only read-only MPRIS query via `/usr/bin/dbus-send` (`{ file }` hint); returns `{ supported, found, player, position, duration, message }` (Windows returns `supported: false`) |
 | `info` | Fetches video/playlist metadata via `yt-dlp --dump-single-json --flat-playlist` |
 | `preview_stream` | Resolves a direct progressive `http(s)` preview stream URL for native in-panel `<video>` playback |
 | `download` | Downloads media or processes a local `file_id` with streaming progress (`--continue`, `--http-chunk-size 10M`, optional `fragments`) |

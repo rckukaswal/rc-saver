@@ -62,6 +62,8 @@ func (s *Server) Dispatch(ctx context.Context, req Request) {
 		s.handleConvertFile(ctx, req)
 	case "check_files":
 		s.handleCheckFiles(req)
+	case "player_time":
+		s.handlePlayerTime(ctx, req)
 	case "info":
 		s.handleInfo(ctx, req)
 	case "preview_stream":
@@ -461,6 +463,14 @@ func (s *Server) handleCheckFiles(req Request) {
 		}
 	}
 	_ = s.fw.ReplyOK(req.ID, map[string]any{"missing": missing})
+}
+
+func (s *Server) handlePlayerTime(ctx context.Context, req Request) {
+	var args struct {
+		File string `json:"file"`
+	}
+	_ = json.Unmarshal(req.Args, &args)
+	_ = s.fw.ReplyOK(req.ID, QueryPlayerTime(ctx, args.File))
 }
 
 func (s *Server) handleInfo(ctx context.Context, req Request) {

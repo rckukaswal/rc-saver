@@ -36,6 +36,7 @@ var AllowedCommands = map[string]bool{
 	"delete_file":    true,
 	"convert_file":   true,
 	"check_files":    true,
+	"player_time":    true,
 	"tools_status":   true,
 	"setup_tools":   true,
 	"repair_tools":  true,

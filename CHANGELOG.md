@@ -2,6 +2,17 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.2.0] - 2026-12-22
+
+### Added
+- **Linux MPRIS OS player time sync (`player_time`):** added `Start from player` and `End from player` buttons inside `Trim & Convert…` on Linux to pull exact playback timestamps from running media players (VLC, MPV, Celluloid, Totem, SMPlayer, Haruna) over read-only session D-Bus (`/usr/bin/dbus-send`, zero network ports). Windows cleanly returns `supported: false`.
+- **Drag & Drop local preview:** drag and drop any saved video/audio file directly onto the `Trim & Convert…` player box (works in both Firefox and Chrome) for instant offline playback and trimming without creating temp preview copies.
+- **One-time folder linking (Chrome / Edge / Brave standalone page):** strictly guarded to `STANDALONE` extension origin (`chrome-extension://`) via the File System Access API (`showDirectoryPicker`), saving the `FileSystemDirectoryHandle` in IndexedDB for instant zero-copy offline preview of matching files.
+- **Non-destructive `Modify clip…`:** saved trimmed/converted clips now persist `{ parent_file, parent_folder_id, trim_start, trim_end, convert_mode }` in history so reopening them via `Modify clip…` targets the original full file with previous `Start` / `End`, mode, format, and quality pre-filled (falling back to the clip itself if the original file is missing).
+
+### Security
+- Added `player_time` to `AllowedCommands` with fixed `/usr/bin/dbus-send` arguments, `1.5s` per-call timeout, no shell execution, no URL/title logging, and zero open network ports.
+
 ## [1.1.5] - 2026-12-22
 
 ### Fixed
