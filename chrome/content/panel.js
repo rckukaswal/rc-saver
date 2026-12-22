@@ -5,7 +5,7 @@
   window.__RC_SAVER_LOADED__ = true;
 
   const EXTENSION_ID = "fgkbeanmhpnanjkapbnoglddchghbngf";
-  const APP_VERSION = "1.2.0";
+  const APP_VERSION = "1.2.1";
   const STANDALONE = Boolean(window.__RC_SAVER_STANDALONE__);
   const canUseFSA = STANDALONE && typeof window.showDirectoryPicker === "function";
   const FSA_DB_NAME = "rc-saver-fsa";
@@ -324,6 +324,7 @@
     missingIds: new Set(),
     toastTimer: null,
     activeBlobUrl: "",
+    convTarget: null,
     volume: 1,
     muted: false,
     fileQuery: "",
@@ -794,9 +795,20 @@
     }
   }
 
+  function cleanupConvMedia() {
+    const conv = viewRoot.querySelector("#rc-conv-root");
+    if (conv) {
+      conv.querySelectorAll("video, audio").forEach((m) => { try { m.pause(); m.removeAttribute("src"); m.load(); } catch {} });
+    }
+    if (state.activeBlobUrl && popSheet.hidden) {
+      try { URL.revokeObjectURL(state.activeBlobUrl); } catch {}
+      state.activeBlobUrl = "";
+    }
+  }
+
   function closeOverlays() {
     popSheet.querySelectorAll("video, audio").forEach((m) => { try { m.pause(); m.removeAttribute("src"); m.load(); } catch {} });
-    if (state.activeBlobUrl) {
+    if (state.activeBlobUrl && state.view !== "convert") {
       try { URL.revokeObjectURL(state.activeBlobUrl); } catch {}
       state.activeBlobUrl = "";
     }
@@ -1701,6 +1713,7 @@
           title: "Home",
           onclick: () => {
             closeOverlays();
+            cleanupConvMedia();
             state.selectedIds.clear();
             state.view = "main";
             render();
@@ -1713,6 +1726,7 @@
             title: "Downloads queue",
             onclick: async () => {
               closeOverlays();
+              cleanupConvMedia();
               state.selectedIds.clear();
               state.view = state.view === "queue" ? "main" : "queue";
               if (state.view === "queue") {
@@ -1725,6 +1739,24 @@
           el("span", { id: "rc-qbadge", class: "qbadge", text: String(qc.active), hidden: qc.active === 0 }),
         ]),
         el("button", {
+          class: `ic ${state.view === "convert" ? "on" : ""}`,
+          "aria-label": "Converter",
+          title: "Trim & Convert",
+          "aria-disabled": setDis ? "true" : undefined,
+          disabled: setDis,
+          onclick: () => {
+            closeOverlays();
+            if (state.view === "convert") {
+              cleanupConvMedia();
+              state.view = "main";
+            } else {
+              state.selectedIds.clear();
+              state.view = "convert";
+            }
+            render();
+          },
+        }, svgEl("i-cut")),
+        el("button", {
           class: `ic ${state.view === "settings" ? "on" : ""}`,
           "aria-label": "Settings",
           title: "Settings",
@@ -1732,6 +1764,7 @@
           disabled: setDis,
           onclick: () => {
             closeOverlays();
+            cleanupConvMedia();
             state.selectedIds.clear();
             state.view = state.view === "settings" ? "main" : "settings";
             state.settingsPage = null;
@@ -3011,28 +3044,126 @@
     ]);
   }
 
-  function openTrimConvertSheet(item, opts = {}) {
+  function openInConverter(item, opts = {}) {
+    closeOverlays();
+    state.selectedIds.clear();
+    state.convTarget = { item, opts };
+    state.view = "convert";
+    render();
+  }
+
+  function openConvertOnlySheet(item) {
     if (!item.file || !item.folder_id) {
       sayFileFooter("Saved file is unavailable for conversion", 3000);
       return;
     }
     const isVideoSource = kindOfFormat(item.format || item.file.split(".").pop()) === "video";
     const allowedModes = isVideoSource ? ["va", "a", "v"] : ["a"];
-    const hasInitialTrim = Boolean(opts.trimOn && typeof opts.trimStart === "number" && typeof opts.trimEnd === "number" && opts.trimEnd > opts.trimStart);
-    let trimOn = hasInitialTrim;
-    let endEdited = hasInitialTrim;
-    let mode = (opts.mode && allowedModes.includes(opts.mode)) ? opts.mode : (isVideoSource ? "va" : "a");
+    let mode = isVideoSource ? "va" : "a";
 
     const ty = el("select", { "aria-label": "Output type" });
     const fo = el("select", { "aria-label": "Output format" });
     const qu = el("select", { "aria-label": "Output quality" });
-    const err = el("div", { class: "rc-err", hidden: true });
 
     const modeLabels = { va: "Video", a: "Audio", v: "Video (no audio)" };
-    allowedModes.forEach((k) => {
-      ty.appendChild(el("option", { value: k, text: modeLabels[k] }));
-    });
+    allowedModes.forEach((k) => ty.appendChild(el("option", { value: k, text: modeLabels[k] })));
     ty.value = mode;
+    const fmtKind = () => (mode === "a" ? "audio" : "video");
+    const fillQ = () => {
+      qu.innerHTML = "";
+      const row = CONVERT_FORMAT_MATRIX[fmtKind()].find((x) => x[0] === fo.value) || CONVERT_FORMAT_MATRIX[fmtKind()][0];
+      row[2].forEach((qv) => qu.appendChild(el("option", { value: qv, text: QUALITY_LABEL[qv] || qv })));
+    };
+    const fillF = () => {
+      fo.innerHTML = "";
+      CONVERT_FORMAT_MATRIX[fmtKind()].forEach(([val, lbl]) => fo.appendChild(el("option", { value: val, text: lbl })));
+      fillQ();
+    };
+    ty.onchange = () => { mode = ty.value; fillF(); };
+    fo.onchange = fillQ;
+    fillF();
+
+    const baseTitle = String(item.title || item.file).replace(/\s*\((?:MP4|WEBM|MKV|MOV|AVI|WMV|FLV|3GP|MP3|M4A|AAC|OGG|OPUS|WMA|WAV|FLAC|AIFF)\)$/i, "");
+    const titleNode = el("b", { class: "rc-sheet-ttl" }, [svgEl("i-ref", "i s"), "Convert"]);
+    openSheet(titleNode, [
+      el("div", { class: "rc-note-orig", text: item.file || item.title, title: item.file || item.title }),
+      el("div", { class: "rc-three" }, [
+        el("div", { class: "rc-col" }, [el("small", { text: "Type" }), ty]),
+        el("div", { class: "rc-col" }, [el("small", { text: "Format" }), fo]),
+        el("div", { class: "rc-col" }, [el("small", { text: "Quality" }), qu]),
+      ]),
+      el("div", { style: "font-size:11px;color:var(--tx2)", text: "Converts the full file to a new copy. The original file stays." }),
+    ], [
+      el("button", {
+        class: "pri",
+        onclick: () => {
+          const job = createJobObject({
+            kind: "convert",
+            url: item.url || "",
+            title: `${baseTitle} (${fo.value.toUpperCase()})`,
+            format: fo.value,
+            quality: qu.value,
+            folder_id: item.folder_id,
+            convertArgs: {
+              folder_id: item.folder_id,
+              file: item.file,
+              mode,
+              format: fo.value,
+              quality: qu.value,
+              trim: null,
+            },
+          });
+          resetBatchIfIdle();
+          state.jobs.unshift(job);
+          state.view = "queue";
+          state.queueStatusFilter = "";
+          closeOverlays();
+          pumpQueue();
+          render();
+        },
+      }, "Convert"),
+    ]);
+  }
+
+  function renderConverter() {
+    const target = state.convTarget;
+    const item = target ? target.item : null;
+    const opts = target ? (target.opts || {}) : {};
+
+    let activeSource = item
+      ? {
+          kind: item.file_id ? "local_id" : "folder",
+          folder_id: item.folder_id || "",
+          file_id: item.file_id || "",
+          file: item.file || "",
+          title: item.title || item.file || "Untitled",
+          url: item.url || "",
+          format: item.format || (item.file ? item.file.split(".").pop() : "mp4"),
+        }
+      : null;
+
+    const extOf = (name) => {
+      const m = String(name || "").match(/\.([a-z0-9]+)$/i);
+      return m ? m[1] : "mp4";
+    };
+    const isVideoSourceFn = () => !activeSource || kindOfFormat(activeSource.format || extOf(activeSource.file)) === "video";
+    const hasInitialTrim = Boolean(opts.trimOn && typeof opts.trimStart === "number" && typeof opts.trimEnd === "number" && opts.trimEnd > opts.trimStart);
+    let trimOn = hasInitialTrim;
+    let endEdited = hasInitialTrim;
+    let mode = "va";
+
+    const ty = el("select", { "aria-label": "Output type" });
+    const fo = el("select", { "aria-label": "Output format" });
+    const qu = el("select", { "aria-label": "Output quality" });
+    const err = el("div", { class: "rc-conv-err", hidden: true });
+    const srcText = el("span", {
+      text: activeSource
+        ? (opts.modifyClip ? `Editing from original: ${activeSource.file}` : activeSource.file || activeSource.title)
+        : "No file selected",
+      title: activeSource ? activeSource.file || activeSource.title : "",
+    });
+
+    const modeLabels = { va: "Video", a: "Audio", v: "Video (no audio)" };
     const fmtKind = () => (mode === "a" ? "audio" : "video");
     const fillQ = (preferredQ) => {
       qu.innerHTML = "";
@@ -3047,11 +3178,18 @@
       if (preferredF && rows.some(([val]) => val === preferredF)) fo.value = preferredF;
       fillQ(preferredQ);
     };
+    const rebuildModes = (prefMode, prefFmt, prefQ) => {
+      const allowed = isVideoSourceFn() ? ["va", "a", "v"] : ["a"];
+      mode = (prefMode && allowed.includes(prefMode)) ? prefMode : allowed[0];
+      ty.innerHTML = "";
+      allowed.forEach((k) => ty.appendChild(el("option", { value: k, text: modeLabels[k] })));
+      ty.value = mode;
+      fillF(prefFmt || "", prefQ || "");
+    };
     ty.onchange = () => { mode = ty.value; fillF(); };
     fo.onchange = () => fillQ();
-    fillF(opts.format || "", opts.quality || "");
+    rebuildModes(opts.mode || "", opts.format || "", opts.quality || "");
 
-    // Preview box: zero open ports! Try Chrome FSA handle -> preview_stream -> Load local file / Drag & Drop / OS player.
     const vid = el("video", { playsinline: true, preload: "metadata", referrerpolicy: "no-referrer" });
     vid.volume = state.volume;
     vid.muted = state.muted;
@@ -3074,6 +3212,27 @@
       ph.hidden = false;
       phStatus.textContent = msg;
     };
+    const bindFileByNameIfKnown = (fileName) => {
+      if (!fileName) return;
+      const match = state.history.find((h) => h && h.status === "done" && h.file === fileName && !state.missingIds.has(h.id));
+      if (match) {
+        activeSource = {
+          kind: "folder",
+          folder_id: match.folder_id,
+          file_id: "",
+          file: match.file,
+          title: match.title || match.file,
+          url: match.url || "",
+          format: match.format || extOf(match.file),
+        };
+        srcText.textContent = match.file;
+        srcText.title = match.file;
+        rebuildModes();
+      } else if (!activeSource || activeSource.file !== fileName) {
+        srcText.textContent = `Preview: ${fileName} (click Choose file to save)`;
+        srcText.title = fileName;
+      }
+    };
     const loadLocalFileObj = (f, label = "Loading local file...") => {
       if (!f) return;
       localChosen = true;
@@ -3083,6 +3242,7 @@
       phStatus.textContent = label;
       vid.src = state.activeBlobUrl;
       vid.load();
+      bindFileByNameIfKnown(f.name);
     };
     const localPicker = el("input", {
       type: "file",
@@ -3093,7 +3253,31 @@
         if (f) loadLocalFileObj(f);
       },
     });
-    const phStatus = el("span", { text: item.url ? "Loading preview stream..." : "Drop video/audio here or pick a file below." });
+    const pickDiskSource = async () => {
+      const r = await helperCmd("choose_file");
+      if (!r.ok || !r.data || !r.data.file_id) return;
+      activeSource = {
+        kind: "local_id",
+        folder_id: state.defaultFolderId || "downloads",
+        file_id: r.data.file_id,
+        file: r.data.file || "file",
+        title: r.data.file || "file",
+        url: "",
+        format: extOf(r.data.file),
+      };
+      state.convTarget = { item: { file_id: r.data.file_id, file: r.data.file, title: r.data.file, folder_id: activeSource.folder_id }, opts: {} };
+      srcText.textContent = activeSource.file;
+      srcText.title = activeSource.file;
+      err.hidden = true;
+      rebuildModes();
+      showToast("Source file selected for conversion", "ok");
+    };
+
+    const phStatus = el("span", {
+      text: activeSource && activeSource.url
+        ? "Loading preview stream..."
+        : "Drop video/audio here or choose a file below.",
+    });
     const phBtns = [
       el("button", {
         title: "Load local video/audio file for preview",
@@ -3105,14 +3289,19 @@
         title: "Grant one-time read access to your download folder for instant offline preview",
         onclick: async () => {
           try {
+            const fid = (activeSource && activeSource.folder_id) || state.defaultFolderId || "downloads";
             const handle = await window.showDirectoryPicker({ mode: "read" });
-            await saveDirHandle(item.folder_id, handle);
-            const matched = await tryReadHandleFile(item.folder_id, item.file, false);
-            if (matched) {
-              loadLocalFileObj(matched, "Opening from linked folder...");
-              showToast("Folder linked — playing file directly", "ok");
+            await saveDirHandle(fid, handle);
+            if (activeSource && activeSource.file) {
+              const matched = await tryReadHandleFile(fid, activeSource.file, false);
+              if (matched) {
+                loadLocalFileObj(matched, "Opening from linked folder...");
+                showToast("Folder linked — playing file directly", "ok");
+              } else {
+                showToast("Folder linked, but this file wasn't inside it", "info");
+              }
             } else {
-              showToast("Folder linked, but this file wasn't inside it", "info");
+              showToast("Folder linked for future previews", "ok");
             }
           } catch (e) {
             if (e && e.name !== "AbortError") showToast("Could not link folder", "err");
@@ -3120,10 +3309,12 @@
         },
       }, [svgEl("i-folder", "i s"), "Link folder"]));
     }
-    phBtns.push(el("button", {
-      title: "Open saved file in OS media player",
-      onclick: () => helperCmd("open_file", { folder_id: item.folder_id, file: item.file }),
-    }, [svgEl("i-play", "i s"), canUseFSA ? "OS player" : "Open in player"]));
+    if (activeSource && activeSource.kind === "folder") {
+      phBtns.push(el("button", {
+        title: "Open saved file in OS media player",
+        onclick: () => helperCmd("open_file", { folder_id: activeSource.folder_id, file: activeSource.file }),
+      }, [svgEl("i-play", "i s"), canUseFSA ? "OS player" : "Open in player"]));
+    }
 
     const ph = el("div", { class: "ph" }, [
       phStatus,
@@ -3131,31 +3322,33 @@
       el("div", { class: "ph-btns" }, phBtns),
     ]);
 
-    (async () => {
-      if (canUseFSA) {
-        const directFile = await tryReadHandleFile(item.folder_id, item.file, false);
-        if (popSheet.hidden || localChosen) return;
-        if (directFile) {
-          loadLocalFileObj(directFile, "Opening from linked folder...");
-          return;
-        }
-      }
-      if (item.url) {
-        streamTimer = setTimeout(() => {
-          if (!popSheet.hidden && !localChosen && vid.hidden) {
-            showFallback("Preview took too long — drop or load local file to trim inside RC Saver.");
+    if (activeSource) {
+      (async () => {
+        if (canUseFSA && activeSource.kind === "folder") {
+          const directFile = await tryReadHandleFile(activeSource.folder_id, activeSource.file, false);
+          if (state.view !== "convert" || localChosen) return;
+          if (directFile) {
+            loadLocalFileObj(directFile, "Opening from linked folder...");
+            return;
           }
-        }, 8000);
-        const r = await helperCmd("preview_stream", { url: item.url });
-        if (popSheet.hidden || localChosen) return;
-        if (r.ok && r.data && r.data.stream_url && !vid.src) {
-          vid.src = r.data.stream_url;
-          vid.load();
-        } else if (!vid.src) {
-          showFallback("Stream unavailable — drop or load local file to trim inside RC Saver.");
         }
-      }
-    })();
+        if (activeSource.url) {
+          streamTimer = setTimeout(() => {
+            if (state.view === "convert" && !localChosen && vid.hidden) {
+              showFallback("Preview took too long — drop or load local file below.");
+            }
+          }, 8000);
+          const r = await helperCmd("preview_stream", { url: activeSource.url });
+          if (state.view !== "convert" || localChosen) return;
+          if (r.ok && r.data && r.data.stream_url && !vid.src) {
+            vid.src = r.data.stream_url;
+            vid.load();
+          } else if (!vid.src) {
+            showFallback("Stream unavailable — drop or load local file below.");
+          }
+        }
+      })();
+    }
 
     const fromInp = el("input", { type: "text", value: hasInitialTrim ? fmtMs(opts.trimStart) : "0:00.000", "aria-label": "Start time" });
     const toInp = el("input", {
@@ -3164,8 +3357,45 @@
       "aria-label": "End time",
       oninput: () => { endEdited = true; },
     });
+    const setTimeSmart = async (which, btn) => {
+      // Smart rule: if a video is loaded inside RC Saver, ALWAYS read RC Saver's own player time.
+      // Only fall back to OS MPRIS player (Linux) when no video is loaded inside RC Saver.
+      if (vid.src && !vid.hidden) {
+        const ts = fmtMs(vid.currentTime);
+        if (which === "start") fromInp.value = ts;
+        else { toInp.value = ts; endEdited = true; }
+        err.hidden = true;
+        return;
+      }
+      if (state.helperInfo.os === "linux") {
+        btn.disabled = true;
+        const r = await helperCmd("player_time", { file: (activeSource && activeSource.file) || "" });
+        btn.disabled = false;
+        if (r.ok && r.data && r.data.found && typeof r.data.position === "number") {
+          const ts = fmtMs(r.data.position);
+          if (which === "start") fromInp.value = ts;
+          else { toInp.value = ts; endEdited = true; }
+          err.hidden = true;
+          showToast(`Synced ${ts} from ${r.data.player || "player"}`, "ok");
+        } else {
+          const msg = (r.data && r.data.message) || (r.error && r.error.message) || "No active media player found";
+          showToast(msg, "info");
+        }
+        return;
+      }
+      showToast("Load a video in RC Saver first", "info");
+    };
+
     const seek = el("input", { type: "range", class: "rc-pseek", min: "0", max: "1000", value: "0", "aria-label": "Seek" });
-    const pp = el("button", { class: "pb", "aria-label": "Play / Pause", onclick: () => (vid.src ? (vid.paused ? vid.play() : vid.pause()) : helperCmd("open_file", { folder_id: item.folder_id, file: item.file })) }, svgEl("i-play", "i s"));
+    const pp = el("button", {
+      class: "pb",
+      "aria-label": "Play / Pause",
+      onclick: () => {
+        if (vid.src && !vid.hidden) vid.paused ? vid.play() : vid.pause();
+        else if (activeSource && activeSource.kind === "folder") helperCmd("open_file", { folder_id: activeSource.folder_id, file: activeSource.file });
+        else localPicker.click();
+      },
+    }, svgEl("i-play", "i s"));
     const tm = el("span", { class: "rc-ptime", text: "0:00 / 0:00" });
     const mu = el("button", {
       class: "pb",
@@ -3226,10 +3456,10 @@
       syncPv();
     });
     vid.addEventListener("error", () => {
-      if (popSheet.hidden) return;
+      if (state.view !== "convert") return;
       showFallback(localChosen
-        ? "This browser cannot decode that file format — use Open in player."
-        : "Stream failed — drop or load local file to trim inside RC Saver.");
+        ? "This browser cannot decode that format — use OS player."
+        : "Stream failed — drop or load local file below.");
     });
     vid.ontimeupdate = () => {
       if (trimOn && !vid.paused) {
@@ -3239,50 +3469,29 @@
       syncPv();
     };
 
+    const startBtn = el("button", {
+      class: "ib",
+      title: "Set start time (uses this player if loaded, or OS player on Linux)",
+      "aria-label": "Set start time",
+      onclick: () => setTimeSmart("start", startBtn),
+    }, svgEl("i-mark-in", "i s"));
+    const endBtn = el("button", {
+      class: "ib",
+      title: "Set end time (uses this player if loaded, or OS player on Linux)",
+      "aria-label": "Set end time",
+      onclick: () => setTimeSmart("end", endBtn),
+    }, svgEl("i-mark-out", "i s"));
+
     trBox.appendChild(el("div", { class: "rc-two" }, [
       el("div", { class: "rc-col" }, [
         el("small", { text: "Start (m:ss.mmm)" }),
-        el("div", { class: "rc-tin" }, [
-          fromInp,
-          el("button", { class: "ib", title: "Set start to current time", onclick: () => { fromInp.value = fmtMs(vid.currentTime); } }, svgEl("i-mark-in", "i s")),
-        ]),
+        el("div", { class: "rc-tin" }, [fromInp, startBtn]),
       ]),
       el("div", { class: "rc-col" }, [
         el("small", { text: "End (m:ss.mmm)" }),
-        el("div", { class: "rc-tin" }, [
-          toInp,
-          el("button", { class: "ib", title: "Set end to current time", onclick: () => { toInp.value = fmtMs(vid.currentTime); endEdited = true; } }, svgEl("i-mark-out", "i s")),
-        ]),
+        el("div", { class: "rc-tin" }, [toInp, endBtn]),
       ]),
     ]));
-    if (state.helperInfo.os === "linux") {
-      const pullPlayerTime = async (which, btn) => {
-        btn.disabled = true;
-        const r = await helperCmd("player_time", { file: item.file || "" });
-        btn.disabled = false;
-        if (r.ok && r.data && r.data.found && typeof r.data.position === "number") {
-          const ts = fmtMs(r.data.position);
-          if (which === "start") fromInp.value = ts;
-          else { toInp.value = ts; endEdited = true; }
-          err.hidden = true;
-          showToast(`Synced ${ts} from ${r.data.player || "player"}`, "ok");
-        } else {
-          const msg = (r.data && r.data.message) || (r.error && r.error.message) || "No active media player found";
-          showToast(msg, "info");
-        }
-      };
-      const startFromPlayer = el("button", {
-        class: "rc-mp-btn",
-        title: "Read current position from VLC, MPV, Celluloid, etc. (MPRIS)",
-        onclick: () => pullPlayerTime("start", startFromPlayer),
-      }, [svgEl("i-mark-in", "i s"), "Start from player"]);
-      const endFromPlayer = el("button", {
-        class: "rc-mp-btn",
-        title: "Read current position from VLC, MPV, Celluloid, etc. (MPRIS)",
-        onclick: () => pullPlayerTime("end", endFromPlayer),
-      }, [svgEl("i-mark-out", "i s"), "End from player"]);
-      trBox.appendChild(el("div", { class: "rc-mp-row" }, [startFromPlayer, endFromPlayer]));
-    }
     trBox.appendChild(el("button", {
       class: "sm",
       onclick: () => {
@@ -3290,8 +3499,9 @@
         const e = parseMsTime(toInp.value);
         if (!(e > s)) { err.textContent = "End must be after start."; err.hidden = false; return; }
         err.hidden = true;
-        if (vid.src) { vid.currentTime = s; vid.play().catch(() => {}); }
-        else helperCmd("open_file", { folder_id: item.folder_id, file: item.file });
+        if (vid.src && !vid.hidden) { vid.currentTime = s; vid.play().catch(() => {}); }
+        else if (activeSource && activeSource.kind === "folder") helperCmd("open_file", { folder_id: activeSource.folder_id, file: activeSource.file });
+        else showToast("Load a video first to preview", "info");
       },
     }, [svgEl("i-play", "i s"), "Preview selected part"]));
 
@@ -3320,12 +3530,76 @@
       loadLocalFileObj(f);
     });
 
-    const baseTitle = String(item.title || item.file).replace(/\s*\((?:MP4|WEBM|MKV|MOV|AVI|WMV|FLV|3GP|MP3|M4A|AAC|OGG|OPUS|WMA|WAV|FLAC|AIFF)\)$/i, "");
-    const titleNode = el("b", { class: "rc-sheet-ttl" }, [svgEl("i-cut", "i s"), opts.modifyClip ? "Modify Clip" : "Trim & Convert"]);
-    openSheet(titleNode, [
-      opts.modifyClip
-        ? el("div", { class: "rc-note-orig", text: `Editing from original: ${item.file}`, title: item.file })
-        : el("div", { style: "font-size:11.5px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis", text: item.file || item.title }),
+    const saveBtn = el("button", {
+      class: "pri",
+      onclick: () => {
+        if (!activeSource) {
+          err.textContent = "Choose a file first (or drop a saved download onto the player).";
+          err.hidden = false;
+          return;
+        }
+        let trim = null;
+        if (trimOn) {
+          const s = parseMsTime(fromInp.value);
+          const e = parseMsTime(toInp.value);
+          if (!(e > s)) {
+            err.textContent = "Enter valid times (m:ss.mmm). End must be after start.";
+            err.hidden = false;
+            return;
+          }
+          trim = { start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), accurate: true };
+        }
+        const baseTitle = String(activeSource.title || activeSource.file).replace(/\s*\((?:MP4|WEBM|MKV|MOV|AVI|WMV|FLV|3GP|MP3|M4A|AAC|OGG|OPUS|WMA|WAV|FLAC|AIFF)\)$/i, "");
+        let job;
+        if (activeSource.kind === "folder") {
+          job = createJobObject({
+            kind: "convert",
+            url: activeSource.url || "",
+            title: `${baseTitle} (${fo.value.toUpperCase()})`,
+            format: fo.value,
+            quality: qu.value,
+            folder_id: activeSource.folder_id,
+            convertArgs: {
+              folder_id: activeSource.folder_id,
+              file: activeSource.file,
+              mode,
+              format: fo.value,
+              quality: qu.value,
+              trim,
+            },
+          });
+        } else {
+          job = createJobObject({
+            kind: "download",
+            file_id: activeSource.file_id,
+            title: `${baseTitle} (${fo.value.toUpperCase()})`,
+            format: fo.value,
+            quality: qu.value,
+            folder_id: activeSource.folder_id || state.defaultFolderId || "downloads",
+            trim,
+          });
+        }
+        resetBatchIfIdle();
+        state.jobs.unshift(job);
+        cleanupConvMedia();
+        state.convTarget = null;
+        state.view = "queue";
+        state.queueStatusFilter = "";
+        pumpQueue();
+        render();
+      },
+    }, "Save");
+
+    return el("div", { id: "rc-conv-root", class: "rc-conv" }, [
+      el("div", { class: "rc-conv-hd" }, [
+        el("div", { class: "rc-conv-ttl" }, [svgEl("i-cut", "i s"), opts.modifyClip ? "Modify Clip" : "Trim & Convert"]),
+        el("button", {
+          class: "sm",
+          title: "Pick any video/audio file from disk",
+          onclick: pickDiskSource,
+        }, [svgEl("i-folder", "i s"), "Choose file"]),
+      ]),
+      el("div", { class: "rc-conv-src" }, [srcText]),
       player,
       trBox,
       el("div", { class: "rc-three" }, [
@@ -3333,48 +3607,22 @@
         el("div", { class: "rc-col" }, [el("small", { text: "Format" }), fo]),
         el("div", { class: "rc-col" }, [el("small", { text: "Quality" }), qu]),
       ]),
-      el("div", { style: "font-size:11px;color:var(--tx2)", text: "Full file is used unless Trim is turned on. A new file is saved; the original stays." }),
+      el("div", {
+        class: "rc-conv-hint",
+        text: "Click scissors to trim. [→] / [←] use this player when loaded, or your OS player on Linux. A new file is saved; the original stays.",
+      }),
       err,
-    ], [
-      el("button", {
-        class: "pri",
-        onclick: () => {
-          let trim = null;
-          if (trimOn) {
-            const s = parseMsTime(fromInp.value);
-            const e = parseMsTime(toInp.value);
-            if (!(e > s)) {
-              err.textContent = "Enter valid times (m:ss.mmm). End must be after start.";
-              err.hidden = false;
-              return;
-            }
-            trim = { start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), accurate: true };
-          }
-          const job = createJobObject({
-            kind: "convert",
-            url: item.url || "",
-            title: `${baseTitle} (${fo.value.toUpperCase()})`,
-            format: fo.value,
-            quality: qu.value,
-            folder_id: item.folder_id,
-            convertArgs: {
-              folder_id: item.folder_id,
-              file: item.file,
-              mode,
-              format: fo.value,
-              quality: qu.value,
-              trim,
-            },
-          });
-          resetBatchIfIdle();
-          state.jobs.unshift(job);
-          state.view = "queue";
-          state.queueStatusFilter = "";
-          closeOverlays();
-          pumpQueue();
-          render();
-        },
-      }, "Save"),
+      el("div", { class: "rc-conv-acts" }, [
+        activeSource ? el("button", {
+          class: "sec",
+          onclick: () => {
+            cleanupConvMedia();
+            state.convTarget = null;
+            render();
+          },
+        }, "Clear") : null,
+        saveBtn,
+      ]),
     ]);
   }
 
@@ -3383,14 +3631,6 @@
     closeOverlays();
     popMenu.innerHTML = "";
     const isMissing = state.missingIds.has(item.id);
-    const top = el("div", { class: "rc-mtop" }, [
-      !isMissing ? ["i-edit", "Rename", () => openRenameSheet(item)] : ["i-edit", "Edit title", () => openRenameSheet(item)],
-      [isMissing ? "i-folder" : "i-folder", isMissing ? "Open folder" : "Show in folder", () => helperCmd(isMissing ? "open_folder" : "show_file", { folder_id: item.folder_id || state.defaultFolderId, file: item.file || "" })],
-      ["i-link", "Copy link", () => copyLinksSheet([item])],
-      ["i-minus", "Remove from list", () => dropHistoryItems([item.id])],
-    ].map(([ic, tip, fn]) => el("button", { class: "qa", title: tip, "aria-label": tip, onclick: (e) => { e.stopPropagation(); closeOverlays(); fn(); } }, svgEl(ic, "i s"))));
-    popMenu.appendChild(top);
-    popMenu.appendChild(el("hr"));
     [
       !isMissing ? ["i-play", "Play", async () => {
         if (item.file && item.folder_id) {
@@ -3402,6 +3642,8 @@
           }
         } else showToast("File not saved locally", "info");
       }] : null,
+      !isMissing ? ["i-edit", "Rename", () => openRenameSheet(item)] : ["i-edit", "Edit title", () => openRenameSheet(item)],
+      ["i-folder", isMissing ? "Open folder" : "Show in folder", () => helperCmd(isMissing ? "open_folder" : "show_file", { folder_id: item.folder_id || state.defaultFolderId, file: item.file || "" })],
       !isMissing && item.parent_file ? ["i-cut", "Modify clip…", async () => {
         const pfId = item.parent_folder_id || item.folder_id;
         const chk = await helperCmd("check_files", {
@@ -3411,13 +3653,13 @@
         const hasTrim = typeof item.trim_start === "number" && typeof item.trim_end === "number" && item.trim_end > item.trim_start;
         if (parentMissing) {
           showToast("Original file is missing — opening this clip instead", "info");
-          openTrimConvertSheet(item, {
+          openInConverter(item, {
             format: item.format ? String(item.format).toLowerCase() : "",
             quality: item.quality || "",
             mode: item.convert_mode || "",
           });
         } else {
-          openTrimConvertSheet({
+          openInConverter({
             ...item,
             file: item.parent_file,
             folder_id: pfId,
@@ -3432,15 +3674,14 @@
           });
         }
       }] : null,
-      !isMissing ? ["i-cut", "Trim & Convert…", () => openTrimConvertSheet(item)] : null,
+      !isMissing ? ["i-ref", "Convert…", () => openConvertOnlySheet(item)] : null,
       ["i-dl", "Download again…", () => openDownloadAgainSheet(item)],
       ["i-globe", "Open source page", () => {
         if (item.url && /^https?:\/\//i.test(item.url)) window.open(item.url, "_blank", "noopener,noreferrer");
         else showToast("No source URL available", "info");
       }],
-      !isMissing ? null : null,
       !isMissing ? ["i-trash", "Delete file", () => openDeleteConfirmSheet([item]), "danger"] : ["i-minus", "Remove missing entry", () => dropHistoryItems([item.id]), "danger"],
-    ].forEach((entry, idx, arr) => {
+    ].forEach((entry, idx) => {
       if (!entry) return;
       const [ic, label, fn, cls] = entry;
       if (cls === "danger" && idx > 0) popMenu.appendChild(el("hr"));
@@ -4368,6 +4609,8 @@
 
     if (state.view === "queue") {
       viewRoot.appendChild(renderQueue());
+    } else if (state.view === "convert") {
+      viewRoot.appendChild(renderConverter());
     } else if (state.view === "history") {
       viewRoot.appendChild(renderHistory());
     } else if (state.view === "settings") {

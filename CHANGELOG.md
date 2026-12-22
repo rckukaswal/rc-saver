@@ -2,6 +2,14 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.2.1] - 2026-12-22
+
+### Changed
+- **Dedicated `Converter` tab (`✂`):** added a dedicated Converter view right next to Downloads in the top header (`Home · Downloads · Converter · Settings · Close`) with full `400 × 550 px` space for previewing, dragging & dropping, choosing any local file from disk (`choose_file`), trimming, and converting without cramped popups.
+- **Smart `[→]` / `[←]` time capture:** removed the separate `Start from player` / `End from player` buttons that could pull timestamps from an external player even while previewing a video inside RC Saver. Now `[→]` / `[←]` read RC Saver's own player time when a video is loaded, and automatically fall back to Linux MPRIS OS player time only when no video is loaded inside RC Saver.
+- **Simplified Downloads `Convert…` sheet:** removed the embedded player and trim controls from Downloads conversion — `Convert…` now opens a fast, compact full-file format converter (`Type`, `Format`, `Quality`, `Convert`). Home download-screen Trim remains unchanged.
+- **Cleaner `⋮` file menu:** removed the top 4-icon strip (`Copy link` and `Remove from list` stay on hover icons / multi-select / missing-file cleanup) and moved `Rename` and `Show in folder` into the vertical list with clear text labels. `Modify clip…` opens the original full file directly inside the new `Converter` tab with saved trim pre-filled.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

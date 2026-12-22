@@ -5,7 +5,7 @@
 ;   cd helper && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o rc-saver-helper.exe .
 
 #define AppName "RC Saver Helper"
-#define AppVersion "1.2.0"
+#define AppVersion "1.2.1"
 #define AppPublisher "RC Saver"
 #define HostName "com.rcsaver.helper"
 #define ChromeExtensionID "fgkbeanmhpnanjkapbnoglddchghbngf"
