@@ -17,14 +17,14 @@ Request:
 
 Streaming event:
 ```json
-{ "id": "r_1", "event": "progress", "data": { "id": "r_1", "stage": "downloading", "percent": 42.3, "speed": "4.2MiB/s", "eta": "00:12", "size": "52.1MiB" } }
+{ "id": "r_1", "event": "progress", "data": { "id": "r_1", "stage": "downloading", "phase": "download", "percent": 42.3, "speed": "4.2MiB/s", "speed_bps": 4404019, "eta": "00:12", "size": "52.1MiB" } }
 { "id": "r_2", "event": "tool_progress", "data": { "tool": "ffmpeg", "state": "verifying", "percent": 100, "message": "Verifying SHA-256 checksum" } }
 { "id": "auto-ytdlp", "event": "tool_updated", "data": { "tool": "yt-dlp", "version": "...", "previous_version": "..." } }
 ```
 
 Final reply:
 ```json
-{ "id": "r_1", "ok": true, "data": { "file": "clip [id].mp4", "folder_id": "downloads", "folder_label": "Downloads/" } }
+{ "id": "r_1", "ok": true, "data": { "file": "clip [id].mp4", "folder_id": "downloads", "folder_label": "Downloads/", "size_bytes": 18432000 } }
 { "id": "r_1", "ok": false, "error": { "code": "TOOL_FAILED", "message": "..." } }
 ```
 
@@ -43,9 +43,14 @@ Final reply:
 | `choose_folder` | Opens OS native folder picker; returns opaque `folder_id` + label |
 | `choose_file` | Opens OS native file picker; returns opaque `file_id` + basename |
 | `open_folder` | Opens a registered `folder_id` in the OS file manager |
+| `show_file` | Reveals and selects a saved file inside a registered `folder_id` (D-Bus `ShowItems` on Linux, `explorer /select` on Windows) |
+| `open_file` | Opens a saved file inside a registered `folder_id` using the OS default media player |
+| `rename_file` | Safely renames a file inside a registered `folder_id` (refuses traversal, symlinks, and overwriting existing files) |
+| `delete_file` | Permanently deletes a regular file inside a registered `folder_id` (refuses directories and symlinks) |
+| `convert_file` | Offline `ffmpeg` trim/convert/extract on a saved file (`va`, `a`, `v` modes; 8 video + 9 audio formats; streams progress) |
 | `info` | Fetches video/playlist metadata via `yt-dlp --dump-single-json --flat-playlist` |
 | `preview_stream` | Resolves a direct progressive `http(s)` preview stream URL for native in-panel `<video>` playback |
-| `download` | Downloads media or processes a local `file_id` with streaming progress |
+| `download` | Downloads media or processes a local `file_id` with streaming progress (`--continue`, `--http-chunk-size 10M`, optional `fragments`) |
 | `cancel` | Cancels a running job by `job_id` |
 | `list_jobs` | Returns snapshots of active running jobs |
 | `get_settings` | Reads helper settings (`auto_update_ytdlp`, `default_folder_id`) |

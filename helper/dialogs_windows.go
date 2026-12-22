@@ -41,3 +41,11 @@ func pickFileNative(title string) (string, error) {
 func openFolderNative(path string) error {
 	return exec.Command("explorer.exe", path).Start()
 }
+
+func showFileNative(fullPath string) error {
+	return exec.Command("explorer.exe", "/select,"+fullPath).Start()
+}
+
+func openFileNative(fullPath string) error {
+	return exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", fullPath).Start()
+}

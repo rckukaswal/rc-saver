@@ -4,7 +4,9 @@ package main
 
 import (
 	"errors"
+	"net/url"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -51,4 +53,27 @@ func pickFileNative(title string) (string, error) {
 
 func openFolderNative(path string) error {
 	return exec.Command("xdg-open", path).Start()
+}
+
+func showFileNative(fullPath string) error {
+	u := (&url.URL{Scheme: "file", Path: fullPath}).String()
+	if p, err := exec.LookPath("dbus-send"); err == nil {
+		err := exec.Command(p,
+			"--session", "--print-reply",
+			"--dest=org.freedesktop.FileManager1",
+			"--type=method_call",
+			"/org/freedesktop/FileManager1",
+			"org.freedesktop.FileManager1.ShowItems",
+			"array:string:"+u,
+			"string:",
+		).Run()
+		if err == nil {
+			return nil
+		}
+	}
+	return openFolderNative(filepath.Dir(fullPath))
+}
+
+func openFileNative(fullPath string) error {
+	return exec.Command("xdg-open", fullPath).Start()
 }

@@ -29,8 +29,13 @@ var AllowedCommands = map[string]bool{
 	"choose_folder": true,
 	"choose_file":   true,
 	"list_folders":  true,
-	"open_folder":   true,
-	"tools_status":  true,
+	"open_folder":    true,
+	"show_file":      true,
+	"open_file":      true,
+	"rename_file":    true,
+	"delete_file":    true,
+	"convert_file":   true,
+	"tools_status":   true,
 	"setup_tools":   true,
 	"repair_tools":  true,
 	"update_ytdlp":  true,
@@ -45,10 +50,20 @@ var allowedFormats = map[string]string{
 	"mp4":  "video",
 	"mkv":  "video",
 	"webm": "video",
+	"mov":  "video",
+	"avi":  "video",
+	"wmv":  "video",
+	"flv":  "video",
+	"3gp":  "video",
 	"mp3":  "audio",
 	"m4a":  "audio",
+	"aac":  "audio",
+	"ogg":  "audio",
 	"opus": "audio",
+	"wma":  "audio",
 	"wav":  "audio",
+	"flac": "audio",
+	"aiff": "audio",
 }
 
 var allowedVideoQualities = map[string]int{
@@ -61,10 +76,14 @@ var allowedVideoQualities = map[string]int{
 }
 
 var allowedAudioQualities = map[string]string{
-	"best": "0",
-	"320":  "320K",
-	"192":  "192K",
-	"128":  "128K",
+	"best":     "0",
+	"lossless": "0",
+	"320":      "320K",
+	"256":      "256K",
+	"192":      "192K",
+	"128":      "128K",
+	"96":       "96K",
+	"64":       "64K",
 }
 
 type TrimSpec struct {
@@ -270,4 +289,43 @@ func WriteTempCookies(cookies []CookieEntry) (string, func(), error) {
 
 func MaskURLs(s string) string {
 	return urlLogPattern.ReplaceAllString(s, "[redacted-url]")
+}
+
+// ResolveSafeChild validates that name is a single filename strictly inside folderPath (no traversal or symlink escape).
+func ResolveSafeChild(folderPath, fileName string, requireExists bool) (string, error) {
+	name := strings.TrimSpace(fileName)
+	if name == "" || name == "." || name == ".." {
+		return "", errors.New("invalid filename")
+	}
+	if strings.ContainsAny(name, "/\\\x00\r\n") || len(name) > 240 {
+		return "", errors.New("filename contains forbidden path characters")
+	}
+	if filepath.Base(name) != name {
+		return "", errors.New("filename must not include directories")
+	}
+	absFolder, err := filepath.Abs(folderPath)
+	if err != nil {
+		return "", err
+	}
+	if realFolder, err := filepath.EvalSymlinks(absFolder); err == nil {
+		absFolder = realFolder
+	}
+	candidate := filepath.Join(absFolder, name)
+	sep := string(filepath.Separator)
+	if !strings.HasPrefix(candidate, absFolder+sep) {
+		return "", errors.New("filename escapes allowed folder")
+	}
+	if requireExists {
+		info, err := os.Lstat(candidate)
+		if err != nil {
+			return "", errors.New("file not found")
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", errors.New("symlinks are not allowed")
+		}
+		if info.IsDir() {
+			return "", errors.New("path is a directory")
+		}
+	}
+	return candidate, nil
 }

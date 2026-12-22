@@ -77,8 +77,10 @@ type DownloadArgs struct {
 type JobSnapshot struct {
 	ID          string  `json:"id"`
 	Stage       string  `json:"stage"`
+	Phase       string  `json:"phase,omitempty"` // "download" | "convert"
 	Percent     float64 `json:"percent"`
 	Speed       string  `json:"speed,omitempty"`
+	SpeedBPS    float64 `json:"speed_bps,omitempty"`
 	ETA         string  `json:"eta,omitempty"`
 	Size        string  `json:"size,omitempty"`
 	Downloaded  string  `json:"downloaded,omitempty"`
@@ -386,6 +388,8 @@ func buildYTDLPArgs(ytArgs DownloadArgs, kind, ext, folderPath, ffDir, denoPath,
 		"--no-color",
 		"--no-warnings",
 		"--newline",
+		"--continue",
+		"--http-chunk-size", "10M",
 		"--concurrent-fragments", strconv.Itoa(frags),
 		"--windows-filenames",
 		"--trim-filenames", "120",
@@ -654,6 +658,13 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 				if statusStr == "finished" || pct >= job.snap.Percent || job.snap.StreamIndex != streamIdx {
 					job.snap.Percent = pct
 				}
+				job.snap.Phase = "download"
+				if statusStr == "finished" {
+					job.snap.SpeedBPS = 0
+					job.snap.Phase = "convert"
+				} else {
+					job.snap.SpeedBPS = spdBytes
+				}
 				job.snap.Downloaded = humanBytes(dlBytes)
 				job.snap.Speed = speed
 				job.snap.ETA = eta
@@ -681,6 +692,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 			}
 			job.mu.Lock()
 			job.snap.Percent = pct
+			job.snap.Phase = "download"
 			job.snap.Speed = speed
 			job.snap.ETA = eta
 			job.snap.Size = size
@@ -697,23 +709,25 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 			job.snap.Filename = finalFile
 			job.mu.Unlock()
 		} else if strings.Contains(line, "[Merger]") || strings.Contains(line, "[Fixup") {
-			updateStage(fw, job, "merging", 99)
+			updateStagePhase(fw, job, "merging", "convert", 99)
 		} else if strings.Contains(line, "[ExtractAudio]") {
-			updateStage(fw, job, "extracting", 99)
+			updateStagePhase(fw, job, "extracting", "convert", 99)
 		} else if strings.Contains(line, "[EmbedThumbnail]") || strings.Contains(line, "[EmbedSubtitle]") {
-			updateStage(fw, job, "finishing", 99)
+			updateStagePhase(fw, job, "finishing", "convert", 99)
 		} else if strings.Contains(line, "[download] Destination:") {
 			streamIdx++
 			job.mu.Lock()
 			job.snap.StreamIndex = streamIdx
+			job.snap.Phase = "download"
 			job.snap.Percent = 0
 			job.snap.Speed = ""
+			job.snap.SpeedBPS = 0
 			job.snap.ETA = ""
 			job.mu.Unlock()
 			if args.Trim != nil {
-				updateStage(fw, job, "trimming", 1)
+				updateStagePhase(fw, job, "trimming", "download", 1)
 			} else {
-				updateStage(fw, job, "downloading", 1)
+				updateStagePhase(fw, job, "downloading", "download", 1)
 			}
 		}
 	}
@@ -733,10 +747,17 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 		cfg.Log("error", "download failed: "+msg)
 		return nil, errors.New(MaskURLs(msg))
 	}
+	var sizeBytes int64
+	if finalFile != "" {
+		if info, serr := os.Stat(filepath.Join(folder.Path, finalFile)); serr == nil {
+			sizeBytes = info.Size()
+		}
+	}
 	return map[string]any{
 		"file":         finalFile,
 		"folder_id":    folder.ID,
 		"folder_label": folder.Label,
+		"size_bytes":   sizeBytes,
 	}, nil
 }
 
@@ -840,13 +861,165 @@ func uniqueOutputPath(p string) string {
 }
 
 func updateStage(fw *FrameWriter, job *ActiveJob, stage string, pct float64) {
+	updateStagePhase(fw, job, stage, "", pct)
+}
+
+func updateStagePhase(fw *FrameWriter, job *ActiveJob, stage, phase string, pct float64) {
 	job.mu.Lock()
 	job.snap.Stage = stage
+	if phase != "" {
+		job.snap.Phase = phase
+		if phase == "convert" {
+			job.snap.SpeedBPS = 0
+		}
+	}
 	if pct > job.snap.Percent {
 		job.snap.Percent = pct
 	}
 	job.mu.Unlock()
 	_ = fw.Emit(job.snap.ID, "progress", job.Snapshot())
+}
+
+// ConvertFileArgs describes an offline trim/convert operation on an already-saved file inside a registered folder.
+type ConvertFileArgs struct {
+	FolderID string    `json:"folder_id"`
+	File     string    `json:"file"`
+	Mode     string    `json:"mode"` // "va" (video+audio) | "a" (audio only) | "v" (video no audio)
+	Format   string    `json:"format"`
+	Quality  string    `json:"quality,omitempty"`
+	Trim     *TrimSpec `json:"trim,omitempty"`
+}
+
+func RunConvertFile(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *FrameWriter, job *ActiveJob, args ConvertFileArgs) (map[string]any, error) {
+	folder, ok := cfg.ResolveFolder(args.FolderID)
+	if !ok {
+		return nil, fmt.Errorf("%s: unknown save folder", ErrFolderDenied)
+	}
+	inPath, err := ResolveSafeChild(folder.Path, args.File, true)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %s", ErrFileDenied, err.Error())
+	}
+	kind, ext, err := ValidateFormat(args.Format)
+	if err != nil {
+		return nil, err
+	}
+	if err := ValidateTrim(args.Trim); err != nil {
+		return nil, err
+	}
+	ffPath, _ := tm.ResolveExecutable("ffmpeg")
+	if ffPath == "" {
+		return nil, fmt.Errorf("%s: ffmpeg is missing", ErrToolsMissing)
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(args.Mode))
+	if mode == "" {
+		if kind == "audio" {
+			mode = "a"
+		} else {
+			mode = "va"
+		}
+	}
+	base := strings.TrimSuffix(filepath.Base(inPath), filepath.Ext(inPath))
+	tag := "_converted"
+	if args.Trim != nil {
+		tag = "_trimmed"
+	}
+	outPath := uniqueOutputPath(filepath.Join(folder.Path, fmt.Sprintf("%s%s.%s", base, tag, ext)))
+
+	cmdArgs := []string{"-y"}
+	if args.Trim != nil {
+		cmdArgs = append(cmdArgs, "-ss", formatFFmpegTimestamp(args.Trim.Start), "-to", formatFFmpegTimestamp(args.Trim.End))
+	}
+	cmdArgs = append(cmdArgs, "-i", inPath)
+	q := strings.ToLower(strings.TrimSpace(args.Quality))
+
+	if mode == "a" || kind == "audio" {
+		cmdArgs = append(cmdArgs, "-vn")
+		if q == "320" || q == "256" || q == "192" || q == "128" || q == "96" || q == "64" {
+			cmdArgs = append(cmdArgs, "-b:a", q+"k")
+		}
+	} else {
+		if mode == "v" {
+			cmdArgs = append(cmdArgs, "-an")
+		}
+		switch q {
+		case "1080p":
+			cmdArgs = append(cmdArgs, "-vf", "scale=-2:1080")
+		case "720p":
+			cmdArgs = append(cmdArgs, "-vf", "scale=-2:720")
+		case "480p":
+			cmdArgs = append(cmdArgs, "-vf", "scale=-2:480")
+		case "360p":
+			cmdArgs = append(cmdArgs, "-vf", "scale=-2:360")
+		}
+	}
+	cmdArgs = append(cmdArgs, outPath)
+
+	updateStagePhase(fw, job, "merging", "convert", 5)
+	cmd := exec.CommandContext(ctx, ffPath, cmdArgs...)
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	clipDur := 0.0
+	if args.Trim != nil {
+		clipDur = args.Trim.End - args.Trim.Start
+	}
+	sc := bufio.NewScanner(stderrPipe)
+	sc.Split(scanLinesCR)
+	var errLines []string
+	lastEmit := time.Time{}
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if secs, ok := parseFFmpegSeconds(line); ok {
+			pct := 50.0
+			if clipDur > 0 {
+				pct = (secs / clipDur) * 100
+				if pct > 99 {
+					pct = 99
+				}
+			}
+			spd := ""
+			if m := reFFSpeed.FindStringSubmatch(line); len(m) == 2 && m[1] != "N/A" {
+				spd = m[1]
+			}
+			job.mu.Lock()
+			job.snap.Stage = "converting"
+			job.snap.Phase = "convert"
+			job.snap.Percent = pct
+			job.snap.Speed = spd
+			job.mu.Unlock()
+			if time.Since(lastEmit) >= 180*time.Millisecond {
+				lastEmit = time.Now()
+				_ = fw.Emit(job.snap.ID, "progress", job.Snapshot())
+			}
+		} else if line != "" {
+			errLines = append(errLines, line)
+			if len(errLines) > 15 {
+				errLines = errLines[len(errLines)-15:]
+			}
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		_ = os.Remove(outPath)
+		if ctx.Err() != nil {
+			return nil, errors.New("cancelled by user")
+		}
+		return nil, errors.New(firstLine(strings.Join(errLines, "\n")))
+	}
+	var sizeBytes int64
+	if info, serr := os.Stat(outPath); serr == nil {
+		sizeBytes = info.Size()
+	}
+	return map[string]any{
+		"file":         filepath.Base(outPath),
+		"folder_id":    folder.ID,
+		"folder_label": folder.Label,
+		"size_bytes":   sizeBytes,
+	}, nil
 }
 
 func cleanPlaceholder(s string) string {

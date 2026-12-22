@@ -2,6 +2,17 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.1.0] - 2026-12-22
+
+### Added
+- **Fixed-Size Extension Frame (`400 × 610 px`):** consistent size across all views (`Main`, `Queue`, `History`, `Settings`, and `standalone`) with a single-line compact header (`Home`, `Downloads` badge, `History`, `Settings`, `Close`) so nothing wraps or shifts size.
+- **Pause / Resume & Split Convert Pipeline:** real `.part`-preserving Pause/Resume (`yt-dlp --continue` + `--http-chunk-size 10M`), `Pause all` / `Resume all`, inline circular pause/resume/cancel buttons right beside each item's bar, color-coded phases (`Downloading` blue, `Converting` amber, `Paused` gray), `Parallel: 1x–6x`, `Split convert: ON/OFF` (frees download slots immediately when conversion begins), and live combined `Total: X.X MB/s` in a unified summary card that auto-hides when done.
+- **4-Tab Queue (`Active | Queued | Done | Failed`):** adds `Move to top` for queued items and `Retry all` for failed items.
+- **Unified Clean Done / History View:** 2-line file rows (no redundant green bars or repeated folder paths), pinned footer showing the folder path once (with 6s `Undo` after `Remove from list`), live Search, collapsible `Type` / `Date` / `Sort` / `Reset` filter bar, multi-select bulk `Copy links` / `Remove from list`, and hover/focus actions (`Show in folder`, `Copy link`, `⋮` menu).
+- **Rich Local File Actions (`show_file`, `open_file`, `rename_file`, `delete_file`, `convert_file`):** all protected by `ResolveSafeChild` (no traversal, separators, symlinks, or overwrites). Includes `Play`, `Rename`, `Trim & Convert…` (`Video`, `Audio`, `Video (no audio)`, 8 video + 9 audio formats, `m:ss.mmm` trim, on-demand stream or OS player preview), `Download again…`, `Open source page`, and confirmed permanent `Delete file`.
+- **Player Volume Control:** added Mute/Volume icon and horizontal volume slider inside the video player bar.
+- Expanded `MAX_HISTORY` from `100` to `1000`.
+
 ## [1.0.3] - 2026-12-21
 
 ### Added

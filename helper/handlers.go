@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -49,6 +50,16 @@ func (s *Server) Dispatch(ctx context.Context, req Request) {
 		s.handleChooseFile(req)
 	case "open_folder":
 		s.handleOpenFolder(req)
+	case "show_file":
+		s.handleShowFile(req)
+	case "open_file":
+		s.handleOpenFile(req)
+	case "rename_file":
+		s.handleRenameFile(req)
+	case "delete_file":
+		s.handleDeleteFile(req)
+	case "convert_file":
+		s.handleConvertFile(ctx, req)
 	case "info":
 		s.handleInfo(ctx, req)
 	case "preview_stream":
@@ -263,6 +274,158 @@ func (s *Server) handleOpenFolder(req Request) {
 		return
 	}
 	_ = s.fw.ReplyOK(req.ID, map[string]any{"opened": true})
+}
+
+func (s *Server) handleShowFile(req Request) {
+	var args struct {
+		FolderID string `json:"folder_id"`
+		File     string `json:"file"`
+	}
+	if err := json.Unmarshal(req.Args, &args); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrBadArgs, "Invalid show_file request")
+		return
+	}
+	folder, ok := s.cfg.ResolveFolder(args.FolderID)
+	if !ok {
+		_ = s.fw.ReplyErr(req.ID, ErrFolderDenied, "Unknown save folder")
+		return
+	}
+	if strings.TrimSpace(args.File) == "" {
+		_ = openFolderNative(folder.Path)
+		_ = s.fw.ReplyOK(req.ID, map[string]any{"opened": true, "selected": false})
+		return
+	}
+	fullPath, err := ResolveSafeChild(folder.Path, args.File, true)
+	if err != nil {
+		_ = openFolderNative(folder.Path)
+		_ = s.fw.ReplyOK(req.ID, map[string]any{"opened": true, "selected": false})
+		return
+	}
+	if err := showFileNative(fullPath); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrInternal, err.Error())
+		return
+	}
+	_ = s.fw.ReplyOK(req.ID, map[string]any{"opened": true, "selected": true})
+}
+
+func (s *Server) handleOpenFile(req Request) {
+	var args struct {
+		FolderID string `json:"folder_id"`
+		File     string `json:"file"`
+	}
+	if err := json.Unmarshal(req.Args, &args); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrBadArgs, "Invalid open_file request")
+		return
+	}
+	folder, ok := s.cfg.ResolveFolder(args.FolderID)
+	if !ok {
+		_ = s.fw.ReplyErr(req.ID, ErrFolderDenied, "Unknown save folder")
+		return
+	}
+	fullPath, err := ResolveSafeChild(folder.Path, args.File, true)
+	if err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrFileDenied, err.Error())
+		return
+	}
+	if err := openFileNative(fullPath); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrInternal, err.Error())
+		return
+	}
+	_ = s.fw.ReplyOK(req.ID, map[string]any{"opened": true})
+}
+
+func (s *Server) handleRenameFile(req Request) {
+	var args struct {
+		FolderID string `json:"folder_id"`
+		OldName  string `json:"old_name"`
+		NewName  string `json:"new_name"`
+	}
+	if err := json.Unmarshal(req.Args, &args); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrBadArgs, "Invalid rename_file request")
+		return
+	}
+	folder, ok := s.cfg.ResolveFolder(args.FolderID)
+	if !ok {
+		_ = s.fw.ReplyErr(req.ID, ErrFolderDenied, "Unknown save folder")
+		return
+	}
+	oldPath, err := ResolveSafeChild(folder.Path, args.OldName, true)
+	if err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrFileDenied, err.Error())
+		return
+	}
+	newPath, err := ResolveSafeChild(folder.Path, args.NewName, false)
+	if err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrBadArgs, err.Error())
+		return
+	}
+	if _, serr := os.Lstat(newPath); serr == nil {
+		_ = s.fw.ReplyErr(req.ID, ErrBadArgs, "A file with that name already exists")
+		return
+	}
+	if err := os.Rename(oldPath, newPath); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrInternal, err.Error())
+		return
+	}
+	_ = s.fw.ReplyOK(req.ID, map[string]any{"file": filepath.Base(newPath)})
+}
+
+func (s *Server) handleDeleteFile(req Request) {
+	var args struct {
+		FolderID string `json:"folder_id"`
+		File     string `json:"file"`
+	}
+	if err := json.Unmarshal(req.Args, &args); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrBadArgs, "Invalid delete_file request")
+		return
+	}
+	folder, ok := s.cfg.ResolveFolder(args.FolderID)
+	if !ok {
+		_ = s.fw.ReplyErr(req.ID, ErrFolderDenied, "Unknown save folder")
+		return
+	}
+	fullPath, err := ResolveSafeChild(folder.Path, args.File, true)
+	if err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrFileDenied, err.Error())
+		return
+	}
+	if err := os.Remove(fullPath); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrInternal, err.Error())
+		return
+	}
+	_ = s.fw.ReplyOK(req.ID, map[string]any{"deleted": true})
+}
+
+func (s *Server) handleConvertFile(parentCtx context.Context, req Request) {
+	var args ConvertFileArgs
+	if err := json.Unmarshal(req.Args, &args); err != nil {
+		_ = s.fw.ReplyErr(req.ID, ErrBadArgs, "Invalid convert_file request")
+		return
+	}
+	jobID := req.ID
+	if jobID == "" {
+		jobID = newShortID("cv_")
+	}
+	jobCtx, cancel := context.WithCancel(parentCtx)
+	job := s.jm.Register(jobID, args.FolderID, cancel)
+	defer func() {
+		cancel()
+		s.jm.Remove(jobID)
+	}()
+	res, err := RunConvertFile(jobCtx, s.cfg, s.tm, s.fw, job, args)
+	if err != nil {
+		code := ErrToolFailed
+		if jobCtx.Err() != nil {
+			code = ErrCancelled
+		} else if strings.HasPrefix(err.Error(), ErrFolderDenied) {
+			code = ErrFolderDenied
+		} else if strings.HasPrefix(err.Error(), ErrFileDenied) {
+			code = ErrFileDenied
+		}
+		_ = s.fw.ReplyErr(req.ID, code, err.Error())
+		return
+	}
+	_ = s.fw.ReplyOK(req.ID, res)
 }
 
 func (s *Server) handleInfo(ctx context.Context, req Request) {

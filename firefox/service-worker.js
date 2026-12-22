@@ -3,7 +3,7 @@
 const HOST_NAME = "com.rcsaver.helper";
 const REQUIRED_PROTOCOL = 1;
 const HISTORY_KEY = "rc_history";
-const MAX_HISTORY = 100;
+const MAX_HISTORY = 1000;
 
 let nativePort = null;
 let reqSeq = 0;
@@ -208,11 +208,12 @@ async function appendHistory(entry) {
     format: entry.format || "",
     quality: entry.quality || "",
     file: entry.file || "",
+    size_bytes: Number(entry.size_bytes) || 0,
     folder_id: entry.folder_id || "downloads",
     folder_label: entry.folder_label || "",
     status: entry.status || "done",
     error: entry.error || "",
-    timestamp: Date.now(),
+    timestamp: Number(entry.timestamp) || Date.now(),
   });
   const trimmed = list.slice(0, MAX_HISTORY);
   await chrome.storage.local.set({ [HISTORY_KEY]: trimmed });
@@ -262,7 +263,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         }
         case "RC_HELPER_CMD": {
           const { cmd, args, timeoutMs, requestId } = msg;
-          const longCmds = new Set(["download", "setup_tools", "repair_tools", "update_ytdlp", "update_tools", "choose_folder", "choose_file"]);
+          const longCmds = new Set(["download", "convert_file", "setup_tools", "repair_tools", "update_ytdlp", "update_tools", "choose_folder", "choose_file"]);
           const timeout = typeof timeoutMs === "number" ? timeoutMs : (longCmds.has(cmd) ? 0 : 60000);
           const payloadArgs = { ...(args || {}) };
           if (msg.withCookies && payloadArgs.url) {
@@ -292,6 +293,29 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         case "RC_HISTORY_CLEAR": {
           await chrome.storage.local.set({ [HISTORY_KEY]: [] });
           sendResponse({ ok: true, items: [] });
+          return;
+        }
+        case "RC_HISTORY_REMOVE": {
+          const idSet = new Set(Array.isArray(msg.ids) ? msg.ids : []);
+          const res = await chrome.storage.local.get(HISTORY_KEY);
+          const list = Array.isArray(res[HISTORY_KEY]) ? res[HISTORY_KEY] : [];
+          const next = list.filter((it) => !idSet.has(it.id));
+          await chrome.storage.local.set({ [HISTORY_KEY]: next });
+          sendResponse({ ok: true, items: next });
+          return;
+        }
+        case "RC_HISTORY_RESTORE": {
+          const restored = Array.isArray(msg.items) ? msg.items.slice(0, MAX_HISTORY) : [];
+          await chrome.storage.local.set({ [HISTORY_KEY]: restored });
+          sendResponse({ ok: true, items: restored });
+          return;
+        }
+        case "RC_HISTORY_RENAME": {
+          const res = await chrome.storage.local.get(HISTORY_KEY);
+          const list = Array.isArray(res[HISTORY_KEY]) ? res[HISTORY_KEY] : [];
+          const next = list.map((it) => (it.id === msg.id ? { ...it, title: msg.title || it.title, file: msg.file || it.file } : it));
+          await chrome.storage.local.set({ [HISTORY_KEY]: next });
+          sendResponse({ ok: true, items: next });
           return;
         }
         case "RC_DOWNLOAD_URL": {

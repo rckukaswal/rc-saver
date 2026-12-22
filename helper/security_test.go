@@ -55,7 +55,7 @@ func TestCommandWhitelist(t *testing.T) {
 	if IsAllowedCommand("exec") || IsAllowedCommand("shell") || IsAllowedCommand("rm") || IsAllowedCommand("") {
 		t.Fatal("unexpected dangerous command allowed")
 	}
-	for _, cmd := range []string{"ping", "info", "preview_stream", "download", "cancel", "list_jobs", "choose_folder", "choose_file", "open_folder", "tools_status", "setup_tools", "repair_tools", "update_ytdlp", "update_tools", "rollback_tool", "get_settings", "set_settings", "uninstall"} {
+	for _, cmd := range []string{"ping", "info", "preview_stream", "download", "cancel", "list_jobs", "choose_folder", "choose_file", "open_folder", "show_file", "open_file", "rename_file", "delete_file", "convert_file", "tools_status", "setup_tools", "repair_tools", "update_ytdlp", "update_tools", "rollback_tool", "get_settings", "set_settings", "uninstall"} {
 		if !IsAllowedCommand(cmd) {
 			t.Fatalf("expected command %q to be allowed", cmd)
 		}
@@ -273,5 +273,52 @@ func TestFFmpegAndYTDLPProgressParsers(t *testing.T) {
 	}
 	if hb := humanBytes(15 * 1024 * 1024); hb != "15.0 MiB" {
 		t.Fatalf("unexpected humanBytes: %q", hb)
+	}
+}
+
+func TestExpandedFormatsAndResolveSafeChild(t *testing.T) {
+	for _, f := range []string{"mp4", "webm", "mkv", "mov", "avi", "wmv", "flv", "3gp"} {
+		if kind, _, err := ValidateFormat(f); err != nil || kind != "video" {
+			t.Fatalf("expected video format %q allowed: %s %v", f, kind, err)
+		}
+	}
+	for _, f := range []string{"mp3", "m4a", "aac", "ogg", "opus", "wma", "wav", "flac", "aiff"} {
+		if kind, _, err := ValidateFormat(f); err != nil || kind != "audio" {
+			t.Fatalf("expected audio format %q allowed: %s %v", f, kind, err)
+		}
+	}
+	for _, q := range []string{"best", "lossless", "320", "256", "192", "128", "96", "64"} {
+		if err := ValidateQuality("audio", q); err != nil {
+			t.Fatalf("expected audio quality %q allowed: %v", q, err)
+		}
+	}
+
+	dir := t.TempDir()
+	validFile := filepath.Join(dir, "sample.mp4")
+	if err := os.WriteFile(validFile, []byte("ok"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("no"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(dir, "escape.mp4")
+	_ = os.Symlink(outside, linkPath)
+	subDir := filepath.Join(dir, "sub")
+	if err := os.Mkdir(subDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := ResolveSafeChild(dir, "sample.mp4", true); err != nil || filepath.Base(got) != "sample.mp4" {
+		t.Fatalf("expected valid child to pass: %q %v", got, err)
+	}
+	if _, err := ResolveSafeChild(dir, "new_name.mp4", false); err != nil {
+		t.Fatalf("expected new target filename to pass: %v", err)
+	}
+	badNames := []string{"", ".", "..", "../secret.txt", "sub/sample.mp4", `sub\sample.mp4`, "bad\x00name.mp4", "bad\nname.mp4", "missing.mp4", "escape.mp4", "sub"}
+	for _, name := range badNames {
+		if _, err := ResolveSafeChild(dir, name, true); err == nil {
+			t.Fatalf("expected ResolveSafeChild to reject %q", name)
+		}
 	}
 }
