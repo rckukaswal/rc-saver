@@ -366,16 +366,27 @@ func humanBytes(b float64) string {
 	if b <= 0 {
 		return ""
 	}
-	units := []string{"B", "KiB", "MiB", "GiB"}
+	units := []string{"B", "KB", "MB", "GB"}
 	i := 0
-	for b >= 1024 && i < len(units)-1 {
-		b /= 1024
+	for b >= 1000 && i < len(units)-1 {
+		b /= 1000
 		i++
 	}
 	if i == 0 {
 		return fmt.Sprintf("%.0f %s", b, units[i])
 	}
 	return fmt.Sprintf("%.1f %s", b, units[i])
+}
+
+func humanSpeedMbps(bytesPerSec float64) string {
+	if bytesPerSec <= 0 {
+		return ""
+	}
+	mbps := (bytesPerSec * 8) / 1e6
+	if mbps < 1 {
+		return fmt.Sprintf("%.0f Kbps", (bytesPerSec*8)/1e3)
+	}
+	return fmt.Sprintf("%.1f Mbps", mbps)
 }
 
 func buildYTDLPArgs(ytArgs DownloadArgs, kind, ext, folderPath, ffDir, denoPath, ckPath, safeURL string) []string {
@@ -667,10 +678,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 						pct = 100
 					}
 				}
-				speed := ""
-				if spdBytes > 0 {
-					speed = humanBytes(spdBytes) + "/s"
-				}
+				speed := humanSpeedMbps(spdBytes)
 				eta := ""
 				if etaSec > 0 {
 					eta = fmt.Sprintf("%02d:%02d", int(etaSec)/60, int(etaSec)%60)

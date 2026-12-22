@@ -2,6 +2,13 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.1.2] - 2026-12-22
+
+### Changed
+- **Unified Downloads Queue (no tabs):** replaced the 5-tab bar with the same clean **Search + collapsible Filter** bar used in History (`Status`: `All status`, `Pending`, `Downloading`, `Converting`, `Waiting`, `Paused`, `Completed`, `Failed`, `Missing`; `Type`; `Sort`; `Reset`), plus clickable status counts inside the `Total` summary card. Saves vertical height inside `400 × 610 px`.
+- **Clean, repeat-free status labels:** status chips use full plain words (`Downloading`, `Converting`, `Pending`, `Paused`, `Failed`), and card meta lines show pure metrics without repeating the chip word or confusing `1/2` tags (e.g., `Video · 66% · 19.2 Mbps · 33.0 / 50.0 MB · ETA 00:07`, `42% · 3.2x · 01:12 / 02:50`).
+- **Consistent speed & size units:** standardized speed to **`Mbps`** (`Kbps` below `1 Mbps`) and file sizes to decimal **`MB` / `GB`** (removed `MiB` / `KiB` mismatch) across both the Go helper and extension UI.
+
 ## [1.1.1] - 2026-12-22
 
 ### Fixed
