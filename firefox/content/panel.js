@@ -5,7 +5,7 @@
   window.__RC_SAVER_LOADED__ = true;
 
   const EXTENSION_ID = "rc-saver@rcsaver.local";
-  const APP_VERSION = "1.1.3";
+  const APP_VERSION = "1.1.4";
   const STANDALONE = Boolean(window.__RC_SAVER_STANDALONE__);
 
   // Direct GitHub Releases download links (used by Install, Update helper, and Fresh install).

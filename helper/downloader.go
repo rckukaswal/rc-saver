@@ -309,46 +309,61 @@ func FetchPreviewStream(ctx context.Context, tm *ToolManager, args InfoArgs) (ma
 	}
 	defer cleanup()
 
-	cmdArgs := []string{
-		"--ignore-config",
-		"--no-warnings",
-		"--no-playlist",
-		"-f", "18/b[ext=mp4][acodec!=none][vcodec!=none][protocol^=http]/b[acodec!=none][vcodec!=none][protocol^=http]/b[protocol^=http]",
-		"-g",
-	}
-	if denoPath, _ := tm.ResolveExecutable("deno"); denoPath != "" {
-		cmdArgs = append(cmdArgs, "--js-runtimes", "deno:"+denoPath)
-	}
-	if ckPath != "" {
-		cmdArgs = append(cmdArgs, "--cookies", ckPath)
-	}
-	cmdArgs = append(cmdArgs, "--", safeURL)
+	runPreview := func(useAndroidVR bool) (string, error) {
+		cmdArgs := []string{
+			"--ignore-config",
+			"--no-warnings",
+			"--no-playlist",
+			"-f", "18/b[ext=mp4][acodec!=none][vcodec!=none][protocol^=http]/b[acodec!=none][vcodec!=none][protocol^=http]/b[protocol^=http]",
+			"-g",
+		}
+		if useAndroidVR {
+			cmdArgs = append(cmdArgs, "--extractor-args", "youtube:player_client=android_vr")
+		}
+		if denoPath, _ := tm.ResolveExecutable("deno"); denoPath != "" {
+			cmdArgs = append(cmdArgs, "--js-runtimes", "deno:"+denoPath)
+		}
+		if ckPath != "" {
+			cmdArgs = append(cmdArgs, "--cookies", ckPath)
+		}
+		cmdArgs = append(cmdArgs, "--", safeURL)
 
-	runCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
+		runCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
 
-	cmd := exec.CommandContext(runCtx, ytPath, cmdArgs...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+		cmd := exec.CommandContext(runCtx, ytPath, cmdArgs...)
+		configureKillProcessGroup(cmd)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			msg := strings.TrimSpace(stderr.String())
+			if msg == "" {
+				msg = err.Error()
+			}
+			return "", errors.New(MaskURLs(firstLine(msg)))
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			cand := strings.TrimSpace(line)
+			if strings.HasPrefix(cand, "https://") || strings.HasPrefix(cand, "http://") {
+				return cand, nil
+			}
+		}
+		return "", errors.New("no direct preview stream available for this link")
+	}
+
+	isYT := strings.Contains(strings.ToLower(safeURL), "youtube.com") || strings.Contains(strings.ToLower(safeURL), "youtu.be")
+	streamURL, err := "", error(nil)
+	if isYT {
+		streamURL, err = runPreview(true)
+		if err != nil || streamURL == "" {
+			streamURL, err = runPreview(false)
+		}
+	} else {
+		streamURL, err = runPreview(false)
+	}
 	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return nil, errors.New(MaskURLs(firstLine(msg)))
-	}
-
-	streamURL := ""
-	for _, line := range strings.Split(string(out), "\n") {
-		cand := strings.TrimSpace(line)
-		if strings.HasPrefix(cand, "https://") || strings.HasPrefix(cand, "http://") {
-			streamURL = cand
-			break
-		}
-	}
-	if streamURL == "" {
-		return nil, errors.New("no direct preview stream available for this link")
+		return nil, err
 	}
 	return map[string]any{"stream_url": streamURL}, nil
 }

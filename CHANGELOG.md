@@ -2,6 +2,12 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.1.4] - 2026-12-22
+
+### Fixed
+- **YouTube `preview_stream` HTTP `403 Forbidden`:** resolved YouTube preview URLs via `--extractor-args "youtube:player_client=android_vr"` (verified returning `HTTP 206 Partial Content`), with automatic fallback to default client for non-YouTube or edge cases. Also attached `configureKillProcessGroup` to `preview_stream`.
+- **`Change file` button contrast & crisp slider thumbs:** fixed `.rc-pop button.rc-pl-swap` specificity so the dark translucent pill stays readable over bright videos, and styled sleek seek/volume slider thumbs for both Firefox and Chrome.
+
 ## [1.1.3] - 2026-12-22
 
 ### Fixed
