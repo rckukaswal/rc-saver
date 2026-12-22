@@ -606,14 +606,20 @@
 
     const metaOg = document.querySelector('meta[property="og:video:secure_url"], meta[property="og:video"]');
     if (metaOg && metaOg.content && /^https?:\/\//i.test(metaOg.content)) {
-      add({
-        url: metaOg.content,
-        title: (document.title || "Embedded video").trim(),
-        platform: classifyUrl(metaOg.content).platform,
-        duration: 0,
-        playing: false,
-        kind: "og",
-      });
+      const ogUrl = metaOg.content;
+      const ogYtId = extractYouTubeId(ogUrl);
+      const pageYtId = extractYouTubeId(location.href);
+      const isDupYouTubeEmbed = Boolean(ogYtId && (pageYtId === ogYtId || /\/embed\//i.test(ogUrl) && pageCls.platform === "YouTube"));
+      if (!isDupYouTubeEmbed) {
+        add({
+          url: ogUrl,
+          title: (document.title || "Embedded video").trim(),
+          platform: classifyUrl(ogUrl).platform,
+          duration: 0,
+          playing: false,
+          kind: "og",
+        });
+      }
     }
 
     const vids = Array.from(document.querySelectorAll("video")).filter((v) => v.clientWidth >= 100 && v.clientHeight >= 60);
@@ -2825,6 +2831,10 @@
         oninput: (e) => applyUrl(e.target.value, "paste", true),
       }),
       el("button", {
+        class: "ic",
+        style: "height:36px;width:36px;background:var(--neu)",
+        title: "Paste link",
+        "aria-label": "Paste link",
         onclick: async () => {
           try {
             const t = await navigator.clipboard.readText();
@@ -2835,14 +2845,7 @@
             renderStatusOnly();
           }
         },
-      }, [svgEl("i-clip", "i s"), "Paste"]),
-      !STANDALONE ? el("button", {
-        class: "ic",
-        style: "height:36px;width:36px;background:var(--neu)",
-        "aria-label": "Detect video on this page",
-        title: "Detect video on this page",
-        onclick: () => detectPageMedia(true),
-      }, svgEl("i-ref", "i s")) : null,
+      }, svgEl("i-clip", "i s")),
       el("button", {
         class: "ic",
         style: "height:36px;width:36px;background:var(--neu)",
@@ -4870,6 +4873,9 @@
 
   async function setOpen(on) {
     state.open = on;
+    if (!STANDALONE) {
+      try { sessionStorage.setItem("rc_saver_open", on ? "1" : "0"); } catch {}
+    }
     if (!on) stopMirrorLoop();
     if (on) {
       render();
@@ -4975,7 +4981,11 @@
       if (typeof prefs.data.rc_trim_accurate === "boolean") state.trimAccurate = prefs.data.rc_trim_accurate;
     }
     await refreshHistoryState();
-    if (STANDALONE) {
+    let reopenTab = false;
+    if (!STANDALONE) {
+      try { reopenTab = sessionStorage.getItem("rc_saver_open") === "1"; } catch {}
+    }
+    if (STANDALONE || reopenTab) {
       await setOpen(true);
     } else {
       render();
