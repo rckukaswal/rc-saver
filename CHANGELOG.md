@@ -2,6 +2,17 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.1.3] - 2026-12-22
+
+### Fixed
+- **Instant Pause / Cancel (no more stuck `"Pausing..."`):** added cross-platform process-group/tree termination (`Setpgid` + `SIGKILL` to `-pgid` on Linux, `taskkill /F /T /PID` on Windows, `WaitDelay: 1.5s`) so cancelling/pausing PyInstaller `yt-dlp` and child `ffmpeg` processes stops downloading immediately while preserving `.part` files. Also ignores delayed progress events once `pauseRequested` is set.
+- **`Trim & Convert…` preview reliability:** keeps `Load local file` and `Open in player` visible until `loadedmetadata` actually fires, adds `onerror` + `8s` timeout feedback, and adds a corner `Change file` button after loading a video (so you are never stuck with a black `0:00 / 0:00` box).
+- **Accurate batch `Total %`:** auto-resets completed session counters when starting a new download after the previous batch finishes (saved items remain intact in Downloads history).
+
+### Changed
+- Removed the duplicate `History` button from the top header — Downloads (`↓`) now serves as the single unified view (`Home · Downloads · Settings · Close`).
+- Clarified the `Split convert` tooltip explaining how it frees download slots during conversion.
+
 ## [1.1.2] - 2026-12-22
 
 ### Changed

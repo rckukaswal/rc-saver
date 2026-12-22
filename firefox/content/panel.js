@@ -5,7 +5,7 @@
   window.__RC_SAVER_LOADED__ = true;
 
   const EXTENSION_ID = "rc-saver@rcsaver.local";
-  const APP_VERSION = "1.1.2";
+  const APP_VERSION = "1.1.3";
   const STANDALONE = Boolean(window.__RC_SAVER_STANDALONE__);
 
   // Direct GitHub Releases download links (used by Install, Update helper, and Fresh install).
@@ -1404,7 +1404,14 @@
     if (state.view === "queue") updateQueueSummaryDOM();
   }
 
+  function resetBatchIfIdle() {
+    if (queueCounts().active === 0 && state.jobs.length > 0) {
+      state.jobs = [];
+    }
+  }
+
   async function startParallelPlaylist(entries) {
+    resetBatchIfIdle();
     for (const entry of entries) {
       const itemUrl = entry.url && /^https?:\/\//i.test(entry.url)
         ? entry.url
@@ -1419,6 +1426,7 @@
   }
 
   async function runSingleDownload({ url, file_id, title, format, quality, folder_id }) {
+    resetBatchIfIdle();
     const trim = (state.trimOpen && state.trimEnd > state.trimStart)
       ? { start: Number(state.trimStart.toFixed(2)), end: Number(state.trimEnd.toFixed(2)), accurate: Boolean(state.trimAccurate) }
       : null;
@@ -1639,21 +1647,6 @@
           }, svgEl("i-dl")),
           el("span", { id: "rc-qbadge", class: "qbadge", text: String(qc.active), hidden: qc.active === 0 }),
         ]),
-        el("button", {
-          class: `ic ${state.view === "history" ? "on" : ""}`,
-          "aria-label": "Download history",
-          title: "Download history",
-          onclick: async () => {
-            closeOverlays();
-            state.selectedIds.clear();
-            state.view = state.view === "history" ? "main" : "history";
-            if (state.view === "history") {
-              await refreshHistoryState();
-              checkMissingFiles();
-            }
-            render();
-          },
-        }, svgEl("i-hist")),
         el("button", {
           class: `ic ${state.view === "settings" ? "on" : ""}`,
           "aria-label": "Settings",
@@ -2928,6 +2921,7 @@
             quality: ql.value,
             folder_id: item.folder_id || state.defaultFolderId,
           });
+          resetBatchIfIdle();
           state.jobs.unshift(job);
           state.view = "queue";
           state.queueStatusFilter = "";
@@ -2973,11 +2967,29 @@
     fo.onchange = fillQ;
     fillF();
 
-    // Preview box: zero open ports! Auto-streams source URL if saved, plus local file picker for offline preview.
+    // Preview box: zero open ports! Keep Load local file / Open in player visible until video actually loads.
     const vid = el("video", { playsinline: true, preload: "metadata", referrerpolicy: "no-referrer" });
     vid.volume = state.volume;
     vid.muted = state.muted;
     vid.hidden = true;
+    let streamTimer = null;
+    let localChosen = false;
+    const clearStreamTimer = () => {
+      if (streamTimer) { clearTimeout(streamTimer); streamTimer = null; }
+    };
+    const swapBtn = el("button", {
+      class: "rc-pl-swap",
+      hidden: true,
+      title: "Load a different local file",
+      onclick: () => localPicker.click(),
+    }, [svgEl("i-folder", "i s"), "Change file"]);
+    const showFallback = (msg) => {
+      clearStreamTimer();
+      vid.hidden = true;
+      swapBtn.hidden = true;
+      ph.hidden = false;
+      phStatus.textContent = msg;
+    };
     const localPicker = el("input", {
       type: "file",
       accept: "video/*,audio/*",
@@ -2985,12 +2997,13 @@
       onchange: (e) => {
         const f = e.target.files && e.target.files[0];
         if (!f) return;
+        localChosen = true;
+        clearStreamTimer();
         if (state.activeBlobUrl) { try { URL.revokeObjectURL(state.activeBlobUrl); } catch {} }
         state.activeBlobUrl = URL.createObjectURL(f);
+        phStatus.textContent = "Loading local file...";
         vid.src = state.activeBlobUrl;
-        vid.hidden = false;
-        ph.hidden = true;
-        vid.play().catch(() => {});
+        vid.load();
       },
     });
     const phStatus = el("span", { text: item.url ? "Loading preview stream..." : "Pick the file to preview inside RC Saver, or open in OS player." });
@@ -3007,14 +3020,18 @@
       ]),
     ]);
     if (item.url) {
+      streamTimer = setTimeout(() => {
+        if (!popSheet.hidden && !localChosen && vid.hidden) {
+          showFallback("Preview took too long — click Load local file to trim inside RC Saver.");
+        }
+      }, 8000);
       helperCmd("preview_stream", { url: item.url }).then((r) => {
-        if (popSheet.hidden) return;
+        if (popSheet.hidden || localChosen) return;
         if (r.ok && r.data && r.data.stream_url && !vid.src) {
           vid.src = r.data.stream_url;
-          vid.hidden = false;
-          ph.hidden = true;
+          vid.load();
         } else if (!vid.src) {
-          phStatus.textContent = "Stream unavailable — load local file to trim inside RC Saver.";
+          showFallback("Stream unavailable — click Load local file to trim inside RC Saver.");
         }
       });
     }
@@ -3072,8 +3089,21 @@
     seek.oninput = () => { if (isFinite(vid.duration) && vid.duration > 0) vid.currentTime = (Number(seek.value) / 1000) * vid.duration; syncPv(); };
     vid.onplay = vid.onpause = vid.onvolumechange = syncPv;
     vid.addEventListener("loadedmetadata", () => {
-      if (isFinite(vid.duration) && vid.duration > 0) toInp.value = fmtMs(vid.duration);
+      clearStreamTimer();
+      if (isFinite(vid.duration) && vid.duration > 0) {
+        vid.hidden = false;
+        ph.hidden = true;
+        swapBtn.hidden = false;
+        toInp.value = fmtMs(vid.duration);
+        if (localChosen) vid.play().catch(() => {});
+      }
       syncPv();
+    });
+    vid.addEventListener("error", () => {
+      if (popSheet.hidden) return;
+      showFallback(localChosen
+        ? "This browser cannot decode that file format — use Open in player."
+        : "Stream failed — click Load local file to preview & trim inside RC Saver.");
     });
     vid.ontimeupdate = () => {
       if (trimOn && !vid.paused) {
@@ -3114,6 +3144,7 @@
     const player = el("div", { class: "rc-pl" }, [
       vid,
       ph,
+      swapBtn,
       el("div", { class: "rc-pbot" }, [seek, el("div", { class: "rc-pctl" }, [pp, tm, mu, vol, tg])]),
     ]);
 
@@ -3160,6 +3191,7 @@
               trim,
             },
           });
+          resetBatchIfIdle();
           state.jobs.unshift(job);
           state.view = "queue";
           state.queueStatusFilter = "";
@@ -3739,7 +3771,7 @@
         el("button", {
           class: `split-chip${state.splitConvert ? " on" : ""}`,
           "aria-pressed": String(state.splitConvert),
-          title: "Free download slot immediately when a video starts converting",
+          title: "Frees download slots while converting so internet speed stays steady",
           onclick: () => {
             state.splitConvert = !state.splitConvert;
             savePref({ rc_split_convert: state.splitConvert });
@@ -4184,6 +4216,9 @@
         const jobId = msg.id || d.id;
         const job = state.jobs.find((j) => j.id === jobId);
         if (job) {
+          if (job.pauseRequested || job.status === "paused" || job.status === "cancelled") {
+            return;
+          }
           const prevPhase = job.phase;
           const info = formatProgressLine(d, job.percent);
           job.percent = info.pctVal;
@@ -4192,7 +4227,7 @@
           job.phase = info.phase;
           job.speedBps = info.speedBps;
           job.stage = d.stage || job.stage;
-          job.statusText = job.pauseRequested ? "Pausing..." : info.text;
+          job.statusText = info.text;
           updateQueueJobDOM(job);
           // Split convert: as soon as a job enters convert phase, free a download slot!
           if (state.splitConvert && prevPhase !== "convert" && job.phase === "convert") {

@@ -535,6 +535,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 
 	cmdArgs := buildYTDLPArgs(args, kind, ext, folder.Path, ffDir, denoPath, ckPath, safeURL)
 	cmd := exec.CommandContext(ctx, ytPath, cmdArgs...)
+	configureKillProcessGroup(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -909,6 +910,7 @@ func runLocalFileFFmpeg(ctx context.Context, cfg *ConfigStore, tm *ToolManager, 
 	cmdArgs = append(cmdArgs, outPath)
 
 	cmd := exec.CommandContext(ctx, ffPath, cmdArgs...)
+	configureKillProcessGroup(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -1041,6 +1043,7 @@ func RunConvertFile(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *
 
 	updateStagePhase(fw, job, "merging", "convert", 5)
 	cmd := exec.CommandContext(ctx, ffPath, cmdArgs...)
+	configureKillProcessGroup(cmd)
 	stderrPipe, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, err
