@@ -325,6 +325,7 @@
     toastTimer: null,
     activeBlobUrl: "",
     convTarget: null,
+    mirrorRaf: 0,
     volume: 1,
     muted: false,
     fileQuery: "",
@@ -793,6 +794,67 @@
     if (!state.open || document.hidden) {
       bgSend({ type: "RC_NOTIFY", title, message });
     }
+  }
+
+  function stopMirrorLoop() {
+    if (state.mirrorRaf) {
+      cancelAnimationFrame(state.mirrorRaf);
+      state.mirrorRaf = 0;
+    }
+  }
+
+  function startMirrorLoop(pageVideo, canvasEl) {
+    stopMirrorLoop();
+    if (!pageVideo || !canvasEl) return;
+    let ctx = null;
+    try {
+      ctx = canvasEl.getContext("2d");
+    } catch {
+      canvasEl.style.opacity = "0";
+      return;
+    }
+    if (!ctx) return;
+
+    const tick = () => {
+      if (!state.open || state.view !== "main" || state.src !== "tab" || !canvasEl.isConnected || !pageVideo.isConnected) {
+        stopMirrorLoop();
+        return;
+      }
+      if (pageVideo.readyState >= 2 && pageVideo.videoWidth > 0 && pageVideo.videoHeight > 0) {
+        try {
+          if (canvasEl.width !== 480 || canvasEl.height !== 270) {
+            canvasEl.width = 480;
+            canvasEl.height = 270;
+          }
+          const cw = canvasEl.width;
+          const ch = canvasEl.height;
+          const vr = pageVideo.videoWidth / pageVideo.videoHeight;
+          const cr = cw / ch;
+          let dw = cw;
+          let dh = ch;
+          let dx = 0;
+          let dy = 0;
+          if (vr > cr) {
+            dh = cw / vr;
+            dy = (ch - dh) / 2;
+          } else {
+            dw = ch * vr;
+            dx = (cw - dw) / 2;
+          }
+          ctx.fillStyle = "#000";
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(pageVideo, dx, dy, dw, dh);
+          canvasEl.style.opacity = "1";
+        } catch (err) {
+          // Cross-origin taint or DRM — keep thumbnail instead of a black box.
+          canvasEl.style.opacity = "0";
+          stopMirrorLoop();
+          return;
+        }
+      }
+      state.mirrorRaf = requestAnimationFrame(tick);
+    };
+    state.mirrorRaf = requestAnimationFrame(tick);
   }
 
   function cleanupConvMedia() {
@@ -2394,6 +2456,17 @@
         }
         updatePlaybackBarDOM();
       });
+      v.addEventListener("playing", () => {
+        state.pagePlaying = true;
+        updatePlaybackBarDOM();
+        // Pasted link: pause the page video ONLY after panel preview actually starts playing.
+        if (!STANDALONE && state.src !== "tab") {
+          const tabVid = findPageVideo();
+          if (tabVid && !tabVid.paused) {
+            try { tabVid.pause(); } catch {}
+          }
+        }
+      });
       v.addEventListener("play", () => { state.pagePlaying = true; updatePlaybackBarDOM(); });
       v.addEventListener("pause", () => { state.pagePlaying = false; updatePlaybackBarDOM(); });
       v.addEventListener("ended", () => { state.pagePlaying = false; state.previewClipActive = false; updatePlaybackBarDOM(); });
@@ -2403,10 +2476,20 @@
         updatePlaybackBarDOM();
       });
       v.addEventListener("error", () => {
+        const mediaErr = v.error;
+        const code = mediaErr ? mediaErr.code : 0;
+        const msg = (mediaErr && mediaErr.message) ? mediaErr.message : "";
+        const codeLabel = {
+          1: "aborted",
+          2: "network error",
+          3: "decode error",
+          4: "format not supported",
+        }[code] || "unknown error";
+        console.warn("[RC Saver] preview_stream error", { code, label: codeLabel, message: msg });
         state.previewStreamUrl = "";
         state.previewStreamFor = "";
         state.pagePlaying = false;
-        state.statusText = "Preview stream could not play — Download and Trim still work.";
+        state.statusText = `Preview stream could not play (error ${code}: ${codeLabel}) — Download and Trim still work.`;
         state.statusKind = "";
         render();
       });
@@ -2473,6 +2556,7 @@
     };
 
     const vidChildren = [];
+    let mirrorCanvas = null;
     if (isDirectVideo || hasNativeStream) {
       const src = isDirectVideo ? state.url : state.previewStreamUrl;
       const vidEl = el("video", {
@@ -2489,8 +2573,15 @@
       vidEl.muted = state.muted;
       attachPreviewListeners(vidEl);
       vidChildren.push(vidEl);
-    } else if (state.info && state.info.thumbnail) {
-      vidChildren.push(el("img", { class: "thumb", src: state.info.thumbnail, alt: "" }));
+    } else {
+      if (state.info && state.info.thumbnail) {
+        vidChildren.push(el("img", { class: "thumb", src: state.info.thumbnail, alt: "" }));
+      }
+      if (pageVideo) {
+        mirrorCanvas = el("canvas", { id: "rc-mirror", class: "mirror", "aria-hidden": "true" });
+        vidChildren.push(mirrorCanvas);
+        requestAnimationFrame(() => startMirrorLoop(pageVideo, mirrorCanvas));
+      }
     }
 
     const defaultBadgeText = state.mediaType === "wa"
@@ -2619,6 +2710,15 @@
         el("b", { text: title, title }),
         el("span", { text: subtitle }),
       ]),
+      pageVideo ? el("div", { class: "watch-larger-row" }, [
+        el("button", {
+          class: "link",
+          title: "Scroll to the video on this page",
+          onclick: () => {
+            try { pageVideo.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {}
+          },
+        }, [svgEl("i-globe", "i s"), "Watch larger on page"]),
+      ]) : null,
     ]);
   }
 
@@ -4658,6 +4758,7 @@
   }
 
   function render() {
+    stopMirrorLoop();
     viewRoot.innerHTML = "";
     panel.className = STANDALONE ? "standalone" : state.pos;
     panel.hidden = !state.open;
@@ -4693,6 +4794,7 @@
 
   async function setOpen(on) {
     state.open = on;
+    if (!on) stopMirrorLoop();
     if (on) {
       render();
       if (!STANDALONE) {
