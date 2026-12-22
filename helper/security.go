@@ -246,9 +246,13 @@ func WriteTempCookies(cookies []CookieEntry) (string, func(), error) {
 		if ck.Domain == "" || ck.Name == "" {
 			continue
 		}
+		domain := ck.Domain
 		sub := "FALSE"
-		if ck.IncludeSub || strings.HasPrefix(ck.Domain, ".") {
+		if ck.IncludeSub || strings.HasPrefix(domain, ".") {
 			sub = "TRUE"
+			if !strings.HasPrefix(domain, ".") {
+				domain = "." + domain
+			}
 		}
 		sec := "FALSE"
 		if ck.Secure {
@@ -263,7 +267,7 @@ func WriteTempCookies(cookies []CookieEntry) (string, func(), error) {
 			exp = 0
 		}
 		b.WriteString(fmt.Sprintf("%s\t%s\t%s\t%s\t%d\t%s\t%s\n",
-			ck.Domain, sub, path, sec, exp, ck.Name, ck.Value))
+			domain, sub, path, sec, exp, ck.Name, ck.Value))
 	}
 
 	tmp, err := os.CreateTemp("", "rcsaver-ck-*.txt")

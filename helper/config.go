@@ -15,7 +15,7 @@ import (
 const (
 	AppName            = "RC Saver"
 	HostName           = "com.rcsaver.helper"
-	HelperVersion      = "1.1.4"
+	HelperVersion      = "1.1.5"
 	ProtocolVersion    = 1
 	AllowedExtensionID        = "fgkbeanmhpnanjkapbnoglddchghbngf"
 	AllowedOrigin             = "chrome-extension://" + AllowedExtensionID + "/"

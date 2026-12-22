@@ -172,9 +172,16 @@ async function getCookiesForUrl(rawUrl) {
     const u = new URL(rawUrl);
     if (u.protocol !== "http:" && u.protocol !== "https:") return [];
     const list = await chrome.cookies.getAll({ url: u.href });
-    const hostParts = u.hostname.split(".");
-    const baseDomain = hostParts.length >= 2 ? hostParts.slice(-2).join(".") : u.hostname;
-    const domainList = await chrome.cookies.getAll({ domain: baseDomain });
+    const host = u.hostname.toLowerCase();
+    const hostParts = host.split(".");
+    const baseDomain = hostParts.length >= 2 ? hostParts.slice(-2).join(".") : host;
+    const domains = new Set([baseDomain]);
+    // Short links (youtu.be) and nocookie embeds need youtube.com session cookies when login is requested.
+    if (host === "youtu.be" || host.endsWith(".youtu.be") || host.includes("youtube-nocookie.com")) {
+      domains.add("youtube.com");
+    }
+    const domainLists = await Promise.all([...domains].map((d) => chrome.cookies.getAll({ domain: d })));
+    const domainList = domainLists.flat();
 
     const seen = new Set();
     const out = [];

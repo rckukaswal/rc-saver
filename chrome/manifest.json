@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "RC Saver",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Save videos and audio from supported sites using a secure local helper powered by yt-dlp, ffmpeg and Deno.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlU92eJAGoz1/4OV76tT+3Fw+3aaJnUzr97k6TppjJO78hJw/yyCnuWWVxWXIW/yo8NGfROW9KfkLU+6NxuLrkrv/kBpVQUv3vH5A0wEdki6YmcTYUG07HS0biD06j9PCFA/XZyzIKXIRZDc3AaW1lnJA62tQFbS72d6P99bVNe6R3g5yvsHa8p1wdu5uXD2WyPyEAllEIPMxSUMS86Lax3QyCYI2d0vHzRR4r1RmlxTRF+E29ccwjJWvUi6Fk2zADznkioQtSzeb3Vt8fReXcprkGVtbpSn3ZlaMZEoQWKkETsxTJu2M3nb/iwhIyvnWxs5lRXuRp4zxIvwsA6bCrwIDAQAB",
   "minimum_chrome_version": "116",

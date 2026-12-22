@@ -5,7 +5,7 @@
   window.__RC_SAVER_LOADED__ = true;
 
   const EXTENSION_ID = "rc-saver@rcsaver.local";
-  const APP_VERSION = "1.1.4";
+  const APP_VERSION = "1.1.5";
   const STANDALONE = Boolean(window.__RC_SAVER_STANDALONE__);
 
   // Direct GitHub Releases download links (used by Install, Update helper, and Fresh install).
@@ -1513,9 +1513,16 @@
     render();
   }
 
-  function retryJob(jobId) {
+  function retryJob(jobId, forceCookies = false) {
     const j = state.jobs.find((x) => x.id === jobId);
     if (!j) return;
+    if (forceCookies) {
+      j.useCookies = true;
+      state.useCookies = true;
+      savePref({ rc_use_cookies: true });
+    } else if (j.kind === "download" && !j.file_id && state.useCookies) {
+      j.useCookies = true;
+    }
     j.status = "queued";
     j.stage = "queued";
     j.phase = j.kind === "convert" ? "convert" : "download";
@@ -1523,7 +1530,7 @@
     j.speedBps = 0;
     j.error = "";
     j.pauseRequested = false;
-    j.statusText = "Queued — waiting for slot...";
+    j.statusText = "Pending";
     pumpQueue();
     render();
   }
@@ -1531,6 +1538,7 @@
   function retryAllFailed() {
     for (const j of state.jobs) {
       if (j.status === "failed" || j.status === "cancelled") {
+        if (j.kind === "download" && !j.file_id && state.useCookies) j.useCookies = true;
         j.status = "queued";
         j.stage = "queued";
         j.phase = j.kind === "convert" ? "convert" : "download";
@@ -1538,7 +1546,7 @@
         j.speedBps = 0;
         j.error = "";
         j.pauseRequested = false;
-        j.statusText = "Queued — waiting for slot...";
+        j.statusText = "Pending";
       }
     }
     state.queueStatusFilter = "";
@@ -2657,6 +2665,7 @@
               checked: state.useCookies,
               onchange: (e) => {
                 state.useCookies = e.target.checked;
+                savePref({ rc_use_cookies: state.useCookies });
                 if (state.url && state.helperStatus === "connected") scheduleFetchInfo();
               },
             }),
@@ -3705,13 +3714,21 @@
         ]));
       });
       failJobs.forEach((j) => {
+        const rawErr = String(j.error || j.statusText || "Failed");
+        const needsLogin = /not a bot|sign in to confirm/i.test(rawErr);
+        const displayErr = needsLogin
+          ? "YouTube asked for sign-in. Retry with your browser login (and lower Parallel to 1x–2x)."
+          : rawErr;
         listWrap.appendChild(el("div", { class: "q-row" }, [
           el("div", { class: "q-row-info" }, [
             el("div", { class: "fl-title-row" }, [
               el("b", { text: j.title, title: j.title }),
               el("span", { class: "q-chip fail", text: "Failed" }),
             ]),
-            el("small", { class: "err", text: j.error || j.statusText || "Failed" }),
+            el("small", { class: "err", text: displayErr, title: rawErr }),
+            needsLogin ? el("div", { style: "margin-top:5px" }, [
+              el("button", { class: "sm pri", onclick: () => retryJob(j.id, true) }, "Retry with login"),
+            ]) : null,
           ]),
           el("div", { class: "q-row-acts" }, [
             el("button", { class: "ic", title: "Retry", "aria-label": "Retry", onclick: () => retryJob(j.id) }, svgEl("i-ref", "i s")),
@@ -4272,13 +4289,14 @@
 
   // Load saved preferences & boot
   (async () => {
-    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_parallel", "rc_split_convert", "rc_notify"] });
+    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies"] });
     if (prefs.ok && prefs.data) {
       applyTheme(prefs.data.rc_theme || "");
       if (prefs.data.rc_pos) state.pos = prefs.data.rc_pos;
       if (prefs.data.rc_parallel) state.parallelCount = Math.max(1, Math.min(6, Number(prefs.data.rc_parallel) || 4));
       if (typeof prefs.data.rc_split_convert === "boolean") state.splitConvert = prefs.data.rc_split_convert;
       if (typeof prefs.data.rc_notify === "boolean") state.desktopNotify = prefs.data.rc_notify;
+      if (typeof prefs.data.rc_use_cookies === "boolean") state.useCookies = prefs.data.rc_use_cookies;
     }
     await refreshHistoryState();
     if (STANDALONE) {

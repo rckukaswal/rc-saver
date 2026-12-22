@@ -2,6 +2,13 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.1.5] - 2026-12-22
+
+### Fixed
+- **`youtu.be` login cookie lookup:** when `Use my browser login` is enabled on a `youtu.be` short link or `youtube-nocookie.com` URL, RC Saver now also reads `youtube.com` session cookies (instead of only `youtu.be`, which has no login cookies).
+- **Netscape cookie formatting:** ensured `include_sub = TRUE` entries always carry a leading `.` domain prefix inside `WriteTempCookies`.
+- **Login toggle persistence & `Retry with login`:** persisted `rc_use_cookies` preference, honored it on `Retry` / `Retry all`, and added a clear `Retry with login` button when YouTube asks to confirm sign-in.
+
 ## [1.1.4] - 2026-12-22
 
 ### Fixed
