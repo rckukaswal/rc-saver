@@ -1098,7 +1098,8 @@ func runMergeClips(ctx context.Context, ffPath string, folder FolderEntry, inPat
 // ConvertFileArgs describes an offline trim/convert operation on an already-saved file inside a registered folder.
 type ConvertFileArgs struct {
 	FolderID string     `json:"folder_id"`
-	File     string     `json:"file"`
+	File     string     `json:"file,omitempty"`
+	FileID   string     `json:"file_id,omitempty"`
 	Mode     string     `json:"mode"` // "va" (video+audio) | "a" (audio only) | "v" (video no audio)
 	Format   string     `json:"format"`
 	Quality  string     `json:"quality,omitempty"`
@@ -1112,9 +1113,19 @@ func RunConvertFile(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *
 	if !ok {
 		return nil, fmt.Errorf("%s: unknown save folder", ErrFolderDenied)
 	}
-	inPath, err := ResolveSafeChild(folder.Path, args.File, true)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %s", ErrFileDenied, err.Error())
+	var inPath string
+	var err error
+	if strings.TrimSpace(args.FileID) != "" {
+		fPath, fok := cfg.ResolveFile(args.FileID)
+		if !fok {
+			return nil, fmt.Errorf("%s: unknown or missing local file", ErrFileDenied)
+		}
+		inPath = fPath
+	} else {
+		inPath, err = ResolveSafeChild(folder.Path, args.File, true)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s", ErrFileDenied, err.Error())
+		}
 	}
 	kind, ext, err := ValidateFormat(args.Format)
 	if err != nil {

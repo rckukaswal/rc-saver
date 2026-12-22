@@ -4015,8 +4015,11 @@
         class: "add-clip",
         title: "Save current timeline range as a clip (add multiple clips without re-opening)",
         onclick: () => {
-          const s = parseMsTime(fromInp.value);
-          const e = parseMsTime(toInp.value);
+          const effD = (isFinite(vid.duration) && vid.duration > 0) ? vid.duration : Math.max(parseMsTime(toInp.value) || 0, 60);
+          const rawS = parseMsTime(fromInp.value);
+          const rawE = parseMsTime(toInp.value);
+          const s = isNaN(rawS) ? 0 : Math.max(0, Math.min(rawS, effD));
+          const e = isNaN(rawE) ? effD : Math.max(s, Math.min(rawE, effD));
           if (!(e > s)) { err.textContent = "End must be after start."; err.hidden = false; return; }
           err.hidden = true;
           convClips.push({ start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), accurate: true });
@@ -4042,8 +4045,8 @@
           }, "×"),
         ]));
       });
-      mergeLabel.hidden = !(convClips.length > 1 && activeSource && activeSource.kind === "folder");
-      saveBtn.textContent = convClips.length > 1 ? (mergeClips && !mergeLabel.hidden ? `Merge (${convClips.length})` : `Save (${convClips.length} clips)`) : "Save";
+      mergeLabel.hidden = convClips.length < 2;
+      saveBtn.textContent = convClips.length > 1 ? (mergeClips ? `Merge (${convClips.length})` : `Save (${convClips.length} clips)`) : "Save";
     };
 
     const saveBtn = el("button", {
@@ -4059,8 +4062,11 @@
           if (convClips.length > 0) {
             convClips.forEach((c) => trimList.push(c));
           } else {
-            const s = parseMsTime(fromInp.value);
-            const e = parseMsTime(toInp.value);
+            const effD = (isFinite(vid.duration) && vid.duration > 0) ? vid.duration : Math.max(parseMsTime(toInp.value) || 0, 60);
+            const rawS = parseMsTime(fromInp.value);
+            const rawE = parseMsTime(toInp.value);
+            const s = isNaN(rawS) ? 0 : Math.max(0, Math.min(rawS, effD));
+            const e = isNaN(rawE) ? effD : Math.max(s, Math.min(rawE, effD));
             if (!(e > s)) {
               err.textContent = "Enter valid times (m:ss.mmm). End must be after start.";
               err.hidden = false;
@@ -4073,23 +4079,25 @@
         }
         const baseTitle = String(activeSource.title || activeSource.file).replace(/\s*\((?:MP4|WEBM|MKV|MOV|AVI|WMV|FLV|3GP|MP3|M4A|AAC|OGG|OPUS|WMA|WAV|FLAC|AIFF)\)$/i, "");
         resetBatchIfIdle();
-        if (activeSource.kind === "folder" && mergeClips && trimList.length >= 2 && trimList.every(Boolean)) {
+        if (mergeClips && trimList.length >= 2 && trimList.every(Boolean)) {
+          const convertArgs = {
+            folder_id: activeSource.folder_id || state.defaultFolderId || "downloads",
+            mode,
+            format: fo.value,
+            quality: qu.value,
+            clips: trimList,
+            merge: true,
+          };
+          if (activeSource.kind === "folder") convertArgs.file = activeSource.file;
+          else convertArgs.file_id = activeSource.file_id;
           const job = createJobObject({
             kind: "convert",
             url: activeSource.url || "",
             title: `${baseTitle} (Merged ${trimList.length} clips)`,
             format: fo.value,
             quality: qu.value,
-            folder_id: activeSource.folder_id,
-            convertArgs: {
-              folder_id: activeSource.folder_id,
-              file: activeSource.file,
-              mode,
-              format: fo.value,
-              quality: qu.value,
-              clips: trimList,
-              merge: true,
-            },
+            folder_id: convertArgs.folder_id,
+            convertArgs,
           });
           state.jobs.unshift(job);
         } else {
