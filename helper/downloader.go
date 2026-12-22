@@ -309,13 +309,20 @@ func FetchPreviewStream(ctx context.Context, tm *ToolManager, args InfoArgs) (ma
 	}
 	defer cleanup()
 
-	runPreview := func(useAndroidVR bool) (string, error) {
+	type previewResult struct {
+		streamURL string
+		formatID  string
+		ext       string
+		protocol  string
+	}
+	runPreview := func(useAndroidVR bool) (previewResult, error) {
 		cmdArgs := []string{
 			"--ignore-config",
 			"--no-warnings",
 			"--no-playlist",
-			"-f", "18/b[ext=mp4][acodec!=none][vcodec!=none][protocol^=http]/b[acodec!=none][vcodec!=none][protocol^=http]/b[protocol^=http]",
-			"-g",
+			// Strictly progressive browser-playable video+audio streams (avoid HLS .m3u8 / DASH manifests that trigger MEDIA_ERR_SRC_NOT_SUPPORTED).
+			"-f", "18/b[ext=mp4][vcodec^=avc1][acodec!=none][protocol=https]/b[ext=mp4][vcodec^=avc1][acodec!=none][protocol=http]/b[ext=mp4][acodec!=none][vcodec!=none][protocol=https]/b[ext=mp4][acodec!=none][vcodec!=none][protocol=http]/b[ext=webm][vcodec^=vp][acodec!=none][protocol=https]/b[acodec!=none][vcodec!=none][protocol=https]",
+			"--print", "%(format_id)s|%(ext)s|%(protocol)s|%(url)s",
 		}
 		if useAndroidVR {
 			cmdArgs = append(cmdArgs, "--extractor-args", "youtube:player_client=android_vr")
@@ -341,31 +348,58 @@ func FetchPreviewStream(ctx context.Context, tm *ToolManager, args InfoArgs) (ma
 			if msg == "" {
 				msg = err.Error()
 			}
-			return "", errors.New(MaskURLs(firstLine(msg)))
+			return previewResult{}, errors.New(MaskURLs(firstLine(msg)))
 		}
 		for _, line := range strings.Split(string(out), "\n") {
 			cand := strings.TrimSpace(line)
+			if cand == "" {
+				continue
+			}
+			parts := strings.SplitN(cand, "|", 4)
+			if len(parts) == 4 && (strings.HasPrefix(parts[3], "https://") || strings.HasPrefix(parts[3], "http://")) {
+				u := parts[3]
+				lu := strings.ToLower(u)
+				lp := strings.ToLower(parts[2])
+				if strings.Contains(lp, "m3u8") || strings.Contains(lp, "dash") || strings.Contains(lu, ".m3u8") {
+					continue
+				}
+				return previewResult{
+					streamURL: u,
+					formatID:  parts[0],
+					ext:       parts[1],
+					protocol:  parts[2],
+				}, nil
+			}
 			if strings.HasPrefix(cand, "https://") || strings.HasPrefix(cand, "http://") {
-				return cand, nil
+				lc := strings.ToLower(cand)
+				if strings.Contains(lc, ".m3u8") {
+					continue
+				}
+				return previewResult{streamURL: cand}, nil
 			}
 		}
-		return "", errors.New("no direct preview stream available for this link")
+		return previewResult{}, errors.New("no direct browser-playable preview stream available for this link")
 	}
 
 	isYT := strings.Contains(strings.ToLower(safeURL), "youtube.com") || strings.Contains(strings.ToLower(safeURL), "youtu.be")
-	streamURL, err := "", error(nil)
+	var pr previewResult
 	if isYT {
-		streamURL, err = runPreview(true)
-		if err != nil || streamURL == "" {
-			streamURL, err = runPreview(false)
+		pr, err = runPreview(true)
+		if err != nil || pr.streamURL == "" {
+			pr, err = runPreview(false)
 		}
 	} else {
-		streamURL, err = runPreview(false)
+		pr, err = runPreview(false)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"stream_url": streamURL}, nil
+	return map[string]any{
+		"stream_url": pr.streamURL,
+		"format_id":  pr.formatID,
+		"ext":        pr.ext,
+		"protocol":   pr.protocol,
+	}, nil
 }
 
 func formatFFmpegTimestamp(sec float64) string {

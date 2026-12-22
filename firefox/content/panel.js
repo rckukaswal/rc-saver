@@ -294,9 +294,11 @@
     embedOpen: false,
     previewStreamUrl: "",
     previewStreamFor: "",
+    previewStreamMeta: null,
     previewLoading: false,
     previewClipActive: false,
     pagePlaying: false,
+    adPlaying: false,
     lastTabUrl: "",
     detectedItems: [],
     syncTimer: null,
@@ -666,6 +668,47 @@
     render();
   }
 
+  function isPageAdPlaying() {
+    if (STANDALONE || state.src !== "tab") return false;
+    const ytPlayer = document.querySelector(".html5-video-player");
+    if (!ytPlayer) return false;
+    return ytPlayer.classList.contains("ad-showing") || ytPlayer.classList.contains("ad-interrupting");
+  }
+
+  function syncAdStateDOM() {
+    const adNow = isPageAdPlaying();
+    const changed = adNow !== state.adPlaying;
+    state.adPlaying = adNow;
+    const tg = shadow.getElementById("rc-trim-toggle");
+    if (tg) {
+      tg.disabled = adNow;
+      tg.title = adNow ? "Ad is playing — trim is paused until the video resumes" : "Trim clip (turn off = full video)";
+    }
+    const tools = shadow.getElementById("rc-trim-tools");
+    if (tools) {
+      tools.querySelectorAll("button").forEach((b) => { b.disabled = adNow; });
+    }
+    const badge = shadow.getElementById("rc-badge");
+    if (badge) {
+      if (adNow) {
+        badge.textContent = "Ad is playing";
+        badge.style.background = "var(--amber, #d97706)";
+      } else {
+        badge.style.background = "var(--acc)";
+        if (state.trimOpen && state.trimEnd > state.trimStart) {
+          badge.textContent = `Clip ${fmtPrecise(state.trimEnd - state.trimStart)}`;
+        } else if (badge.dataset.defaultText) {
+          badge.textContent = badge.dataset.defaultText;
+        }
+      }
+    }
+    if (changed && !state.downloading) {
+      state.statusText = adNow ? "Ad is playing — trim disabled until video resumes." : "Ready";
+      state.statusKind = "";
+      renderStatusOnly();
+    }
+  }
+
   function stopWatchers() {
     if (state.syncTimer) { clearInterval(state.syncTimer); state.syncTimer = null; }
     if (state.spaTimer) { clearInterval(state.spaTimer); state.spaTimer = null; }
@@ -683,6 +726,7 @@
     }, 1200);
     state.syncTimer = setInterval(() => {
       if (!state.open || state.draggingTrim || state.embedOpen || state.view !== "main") return;
+      syncAdStateDOM();
       const pv = findPageVideo();
       if (!pv || !isFinite(pv.duration) || pv.duration <= 0) return;
       if (state.src !== "tab") return;
@@ -2485,11 +2529,14 @@
           3: "decode error",
           4: "format not supported",
         }[code] || "unknown error";
-        console.warn("[RC Saver] preview_stream error", { code, label: codeLabel, message: msg });
+        const meta = state.previewStreamMeta || {};
+        console.warn("[RC Saver] preview_stream error", { code, label: codeLabel, message: msg, format_id: meta.format_id || "", ext: meta.ext || "", protocol: meta.protocol || "" });
         state.previewStreamUrl = "";
         state.previewStreamFor = "";
+        state.previewStreamMeta = null;
         state.pagePlaying = false;
-        state.statusText = `Preview stream could not play (error ${code}: ${codeLabel}) — Download and Trim still work.`;
+        const fmtNote = meta.ext ? ` [${meta.format_id || "?"} ${meta.ext}]` : "";
+        state.statusText = `Preview stream could not play (error ${code}: ${codeLabel}${fmtNote}) — Download and Trim still work.`;
         state.statusKind = "";
         render();
       });
@@ -2508,6 +2555,11 @@
       if (res.ok && res.data && res.data.stream_url) {
         state.previewStreamUrl = res.data.stream_url;
         state.previewStreamFor = reqUrl;
+        state.previewStreamMeta = {
+          format_id: res.data.format_id || "",
+          ext: res.data.ext || "",
+          protocol: res.data.protocol || "",
+        };
         state.previewClipActive = previewOnlyClip;
         state.statusText = "Ready";
         render();
@@ -2580,7 +2632,10 @@
       if (pageVideo) {
         mirrorCanvas = el("canvas", { id: "rc-mirror", class: "mirror", "aria-hidden": "true" });
         vidChildren.push(mirrorCanvas);
-        requestAnimationFrame(() => startMirrorLoop(pageVideo, mirrorCanvas));
+        requestAnimationFrame(() => {
+          startMirrorLoop(pageVideo, mirrorCanvas);
+          syncAdStateDOM();
+        });
       }
     }
 
