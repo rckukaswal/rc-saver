@@ -2867,16 +2867,10 @@
       srcNote = el("p", { class: "note" }, [svgEl("i-up", "i s"), "Local file · Extract audio or trim clip"]);
     } else if (state.mediaType === "wa") {
       srcNote = el("p", { class: "note" }, [svgEl("i-wa", "i s c-wa"), "WhatsApp Web · Status open in the current tab"]);
-    } else if (state.mediaType === "video" || state.mediaType === "list") {
+    } else if (state.mediaType === "list" || state.isRadioMix) {
       const [iconId, iconCls] = SITE_ICONS[state.platform] || ["i-globe", ""];
-      const srcDesc = { tab: "Detected from current tab", clip: "From clipboard", paste: "Pasted link" }[state.src] || "";
-      const extra = state.mediaType === "list"
-        ? " · Playlist detected"
-        : (state.isRadioMix ? " · Radio mix (current video)" : "");
-      srcNote = el("p", { class: "note" }, [
-        svgEl(iconId, `i s ${iconCls}`),
-        `${state.platform} · ${srcDesc}${extra}`,
-      ]);
+      const msg = state.mediaType === "list" ? "Playlist detected" : "Radio mix (current video)";
+      srcNote = el("p", { class: "note" }, [svgEl(iconId, `i s ${iconCls}`), msg]);
     }
 
     const detectedChooser = (showEmpty && state.detectedItems.length > 0) ? el("div", { class: "detected-box" }, [
@@ -3689,6 +3683,7 @@
         convTrimTools.setAttribute("aria-hidden", String(!trimOn));
         convTrimTools.querySelectorAll("button").forEach((b) => { b.tabIndex = trimOn ? 0 : -1; });
         trBox.hidden = !trimOn;
+        clipsBar.hidden = !trimOn;
         syncConvTimeline();
         if (!trimOn) { try { vid.pause(); } catch {} err.hidden = true; }
       },
@@ -3924,6 +3919,45 @@
       loadLocalFileObj(f);
     });
 
+    const convClips = [];
+    const clipsBar = el("div", { class: "rc-clips-bar", hidden: !trimOn });
+    const renderClipsBar = () => {
+      clipsBar.hidden = !trimOn;
+      clipsBar.innerHTML = "";
+      clipsBar.appendChild(el("button", {
+        class: "add-clip",
+        title: "Save current timeline range as a clip (add multiple clips without re-opening)",
+        onclick: () => {
+          const s = parseMsTime(fromInp.value);
+          const e = parseMsTime(toInp.value);
+          if (!(e > s)) { err.textContent = "End must be after start."; err.hidden = false; return; }
+          err.hidden = true;
+          convClips.push({ start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), accurate: true });
+          renderClipsBar();
+        },
+      }, "+ Add clip"));
+      convClips.forEach((c, idx) => {
+        clipsBar.appendChild(el("span", { class: "rc-clip-pill" }, [
+          el("button", {
+            title: "Jump handles to this clip",
+            onclick: () => {
+              fromInp.value = fmtMs(c.start);
+              toInp.value = fmtMs(c.end);
+              endEdited = true;
+              syncConvTimeline();
+            },
+          }, `${fmtMMSS(c.start)}–${fmtMMSS(c.end)}`),
+          el("button", {
+            class: "rm",
+            title: "Remove clip",
+            "aria-label": "Remove clip",
+            onclick: () => { convClips.splice(idx, 1); renderClipsBar(); },
+          }, "×"),
+        ]));
+      });
+      saveBtn.textContent = convClips.length > 1 ? `Save (${convClips.length} clips)` : "Save";
+    };
+
     const saveBtn = el("button", {
       class: "pri",
       onclick: () => {
@@ -3932,49 +3966,55 @@
           err.hidden = false;
           return;
         }
-        let trim = null;
+        const trimList = [];
         if (trimOn) {
-          const s = parseMsTime(fromInp.value);
-          const e = parseMsTime(toInp.value);
-          if (!(e > s)) {
-            err.textContent = "Enter valid times (m:ss.mmm). End must be after start.";
-            err.hidden = false;
-            return;
+          if (convClips.length > 0) {
+            convClips.forEach((c) => trimList.push(c));
+          } else {
+            const s = parseMsTime(fromInp.value);
+            const e = parseMsTime(toInp.value);
+            if (!(e > s)) {
+              err.textContent = "Enter valid times (m:ss.mmm). End must be after start.";
+              err.hidden = false;
+              return;
+            }
+            trimList.push({ start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), accurate: true });
           }
-          trim = { start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), accurate: true };
+        } else {
+          trimList.push(null);
         }
         const baseTitle = String(activeSource.title || activeSource.file).replace(/\s*\((?:MP4|WEBM|MKV|MOV|AVI|WMV|FLV|3GP|MP3|M4A|AAC|OGG|OPUS|WMA|WAV|FLAC|AIFF)\)$/i, "");
-        let job;
-        if (activeSource.kind === "folder") {
-          job = createJobObject({
-            kind: "convert",
-            url: activeSource.url || "",
-            title: `${baseTitle} (${fo.value.toUpperCase()})`,
-            format: fo.value,
-            quality: qu.value,
-            folder_id: activeSource.folder_id,
-            convertArgs: {
-              folder_id: activeSource.folder_id,
-              file: activeSource.file,
-              mode,
-              format: fo.value,
-              quality: qu.value,
-              trim,
-            },
-          });
-        } else {
-          job = createJobObject({
-            kind: "download",
-            file_id: activeSource.file_id,
-            title: `${baseTitle} (${fo.value.toUpperCase()})`,
-            format: fo.value,
-            quality: qu.value,
-            folder_id: activeSource.folder_id || state.defaultFolderId || "downloads",
-            trim,
-          });
-        }
         resetBatchIfIdle();
-        state.jobs.unshift(job);
+        trimList.forEach((trim, i) => {
+          const clipSuffix = trimList.length > 1 ? ` #${i + 1}` : "";
+          const job = activeSource.kind === "folder"
+            ? createJobObject({
+                kind: "convert",
+                url: activeSource.url || "",
+                title: `${baseTitle}${clipSuffix} (${fo.value.toUpperCase()})`,
+                format: fo.value,
+                quality: qu.value,
+                folder_id: activeSource.folder_id,
+                convertArgs: {
+                  folder_id: activeSource.folder_id,
+                  file: activeSource.file,
+                  mode,
+                  format: fo.value,
+                  quality: qu.value,
+                  trim,
+                },
+              })
+            : createJobObject({
+                kind: "download",
+                file_id: activeSource.file_id,
+                title: `${baseTitle}${clipSuffix} (${fo.value.toUpperCase()})`,
+                format: fo.value,
+                quality: qu.value,
+                folder_id: activeSource.folder_id || state.defaultFolderId || "downloads",
+                trim,
+              });
+          state.jobs.unshift(job);
+        });
         cleanupConvMedia();
         state.convTarget = null;
         state.view = "queue";
@@ -3983,6 +4023,7 @@
         render();
       },
     }, "Save");
+    renderClipsBar();
 
     return el("div", { id: "rc-conv-root", class: "rc-conv" }, [
       el("div", { class: "rc-conv-hd" }, [
@@ -3995,15 +4036,12 @@
       ]),
       el("div", { class: "rc-conv-src" }, [srcText]),
       player,
+      clipsBar,
       el("div", { class: "rc-three" }, [
         el("div", { class: "rc-col" }, [el("small", { text: "Type" }), ty]),
         el("div", { class: "rc-col" }, [el("small", { text: "Format" }), fo]),
         el("div", { class: "rc-col" }, [el("small", { text: "Quality" }), qu]),
       ]),
-      el("div", {
-        class: "rc-conv-hint",
-        text: "Click scissors to trim. [→] / [←] use this player when loaded, or your OS player on Linux. A new file is saved; the original stays.",
-      }),
       err,
       el("div", { class: "rc-conv-acts" }, [
         activeSource ? el("button", {
