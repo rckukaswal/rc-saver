@@ -604,13 +604,22 @@ label.t { display: block; font-size: 12px; font-weight: 500; color: var(--tx2); 
   transform: translateX(24px);
   pointer-events: none;
   flex-shrink: 0;
-  transition: width 0.35s ease, opacity 0.35s ease, transform 0.35s ease;
+  margin-right: 3px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 0;
+  transition: width 0.35s ease, opacity 0.35s ease, transform 0.35s ease, background 0.25s ease, border-color 0.25s ease, padding 0.25s ease;
 }
 .trim-tools.open {
-  width: 82px;
+  width: 88px;
   opacity: 1;
   transform: translateX(0);
   pointer-events: auto;
+  padding: 1px 2px;
+  background: rgba(18, 22, 28, 0.78);
+  border-color: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(4px);
 }
 .trim-tools button.ic {
   width: 26px;
@@ -2207,6 +2216,70 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
 .rc-conv .rc-pctl button.pb.on { background: var(--acc); color: #fff; }
 .rc-conv .trim-tools button.pb { width: 26px; height: 26px; }
 .rc-conv .rc-pctl .rc-ptime { margin-right: 2px; }
+#rc-conv-sw {
+  position: relative;
+  height: 22px;
+  margin: 0 8px 4px;
+  cursor: pointer;
+  touch-action: none;
+}
+#rc-conv-sw .track {
+  position: absolute;
+  top: 8px;
+  height: 5px;
+  border-radius: 3px;
+}
+#rc-conv-sw .c-ph {
+  position: absolute;
+  top: 5.5px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: #fff;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35);
+}
+#rc-conv-sw .c-h {
+  position: absolute;
+  top: 0;
+  width: 18px;
+  height: 22px;
+  margin-left: -9px;
+  cursor: ew-resize;
+  outline: none;
+}
+#rc-conv-sw .c-h::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  transform: translateX(-50%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--acc);
+  border: 2px solid #fff;
+  box-sizing: border-box;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+#rc-conv-sw .c-h .tt {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 68px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 5px;
+  border-radius: 6px;
+  border: 0;
+  background: rgba(15, 18, 24, 0.86);
+  color: #fff;
+  pointer-events: auto;
+}
 .rc-conv .rc-trbox {
   background: var(--surf2);
   border: 1px solid var(--bd);

@@ -9,7 +9,7 @@ let nativePort = null;
 let reqSeq = 0;
 const pending = new Map(); // id -> { resolve, reject, timer }
 const activeJobs = new Set();
-const pendingReopenTabs = new Set();
+const REOPEN_TABS_KEY = "rc_reopen_tabs";
 
 let helperState = {
   status: "unknown", // unknown | not_found | update_needed | setup | connected
@@ -295,15 +295,33 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         }
         case "RC_REOPEN_NEXT_LOAD": {
           if (sender && sender.tab && typeof sender.tab.id === "number") {
-            pendingReopenTabs.add(sender.tab.id);
+            const cur = await chrome.storage.local.get(REOPEN_TABS_KEY);
+            const map = (cur && typeof cur[REOPEN_TABS_KEY] === "object" && cur[REOPEN_TABS_KEY]) || {};
+            const now = Date.now();
+            for (const k of Object.keys(map)) {
+              if (now - Number(map[k] || 0) > 60000) delete map[k];
+            }
+            map[String(sender.tab.id)] = now;
+            await chrome.storage.local.set({ [REOPEN_TABS_KEY]: map });
           }
           sendResponse({ ok: true });
           return;
         }
         case "RC_CONSUME_REOPEN": {
-          const tid = sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : null;
-          const reopen = tid !== null && pendingReopenTabs.has(tid);
-          if (reopen) pendingReopenTabs.delete(tid);
+          const tid = sender && sender.tab && typeof sender.tab.id === "number" ? String(sender.tab.id) : null;
+          let reopen = false;
+          if (tid) {
+            const cur = await chrome.storage.local.get(REOPEN_TABS_KEY);
+            const map = (cur && typeof cur[REOPEN_TABS_KEY] === "object" && cur[REOPEN_TABS_KEY]) || {};
+            const ts = Number(map[tid] || 0);
+            if (ts && Date.now() - ts <= 60000) {
+              reopen = true;
+            }
+            if (tid in map) {
+              delete map[tid];
+              await chrome.storage.local.set({ [REOPEN_TABS_KEY]: map });
+            }
+          }
           sendResponse({ ok: true, reopen });
           return;
         }

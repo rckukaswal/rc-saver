@@ -3688,9 +3688,31 @@
         convTrimTools.setAttribute("aria-hidden", String(!trimOn));
         convTrimTools.querySelectorAll("button").forEach((b) => { b.tabIndex = trimOn ? 0 : -1; });
         trBox.hidden = !trimOn;
+        syncConvTimeline();
         if (!trimOn) { try { vid.pause(); } catch {} err.hidden = true; }
       },
     }, svgEl("i-cut", "i s"));
+
+    const syncConvTimeline = () => {
+      const d = isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 0;
+      const effD = d || Math.max(parseMsTime(toInp.value) || 0, 60);
+      const s = Math.max(0, Math.min(parseMsTime(fromInp.value) || 0, effD));
+      const e = Math.max(s, Math.min(parseMsTime(toInp.value) || effD, effD));
+      const pc = (v) => `${(v / effD) * 100}%`;
+      cPl.style.width = pc(Math.min(vid.currentTime || 0, effD));
+      cPh.style.left = pc(Math.min(vid.currentTime || 0, effD));
+      cSel.hidden = !trimOn;
+      cHs.hidden = !trimOn;
+      cHe.hidden = !trimOn;
+      if (trimOn) {
+        cSel.style.left = pc(s);
+        cSel.style.width = `${((e - s) / effD) * 100}%`;
+        cHs.style.left = pc(s);
+        cHe.style.left = pc(e);
+        if (shadow.activeElement !== cHst) cHst.value = fmtPrecise(s);
+        if (shadow.activeElement !== cHet) cHet.value = fmtPrecise(e);
+      }
+    };
 
     const syncPv = () => {
       const d = isFinite(vid.duration) ? vid.duration : 0;
@@ -3701,9 +3723,8 @@
       if (mUse) mUse.setAttribute("href", vid.muted || vid.volume === 0 ? "#i-mute" : "#i-vol");
       vol.value = String(vid.muted ? 0 : Math.round(vid.volume * 100));
       tm.textContent = `${c(vid.currentTime)} / ${c(d)}`;
-      seek.value = d ? String(Math.round((vid.currentTime / d) * 1000)) : "0";
+      syncConvTimeline();
     };
-    seek.oninput = () => { if (isFinite(vid.duration) && vid.duration > 0) vid.currentTime = (Number(seek.value) / 1000) * vid.duration; syncPv(); };
     vid.onplay = vid.onpause = vid.onvolumechange = syncPv;
     vid.addEventListener("loadedmetadata", () => {
       clearStreamTimer();
@@ -3753,24 +3774,109 @@
         el("div", { class: "rc-tin" }, [toInp, endBtn]),
       ]),
     ]));
-    trBox.appendChild(el("button", {
-      class: "sm",
-      onclick: () => {
-        const s = parseMsTime(fromInp.value);
-        const e = parseMsTime(toInp.value);
-        if (!(e > s)) { err.textContent = "End must be after start."; err.hidden = false; return; }
-        err.hidden = true;
-        if (vid.src && !vid.hidden) { vid.currentTime = s; vid.play().catch(() => {}); }
-        else if (activeSource && activeSource.kind === "folder") helperCmd("open_file", { folder_id: activeSource.folder_id, file: activeSource.file });
-        else showToast("Load a video first to preview", "info");
+    // Single interactive red timeline (matches Home screen)
+    const cTrackBg = el("div", { class: "track", style: "left:0;right:0;background:rgba(255,255,255,.32)" });
+    const cPl = el("div", { class: "track", style: "left:0;width:0%;background:#fff" });
+    const cSel = el("div", { class: "track", hidden: !trimOn, style: "left:0;width:100%;background:var(--acc)" });
+    const cPh = el("div", { class: "c-ph", style: "left:0%" });
+    const cHst = el("input", {
+      type: "text",
+      class: "tt",
+      value: fmtPrecise(hasInitialTrim ? opts.trimStart : 0),
+      "aria-label": "Trim start time",
+      onpointerdown: (e) => e.stopPropagation(),
+      onkeydown: (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          const p = parseTime(e.target.value);
+          if (!isNaN(p)) { fromInp.value = fmtMs(Math.max(0, p)); syncConvTimeline(); }
+          e.target.blur();
+        }
       },
-    }, [svgEl("i-play", "i s"), "Preview selected part"]));
+      onblur: (e) => {
+        const p = parseTime(e.target.value);
+        if (!isNaN(p)) { fromInp.value = fmtMs(Math.max(0, p)); syncConvTimeline(); }
+      },
+    });
+    const cHet = el("input", {
+      type: "text",
+      class: "tt",
+      value: fmtPrecise(hasInitialTrim ? opts.trimEnd : 60),
+      "aria-label": "Trim end time",
+      onpointerdown: (e) => e.stopPropagation(),
+      onkeydown: (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          const p = parseTime(e.target.value);
+          if (!isNaN(p)) { toInp.value = fmtMs(Math.max(0.1, p)); endEdited = true; syncConvTimeline(); }
+          e.target.blur();
+        }
+      },
+      onblur: (e) => {
+        const p = parseTime(e.target.value);
+        if (!isNaN(p)) { toInp.value = fmtMs(Math.max(0.1, p)); endEdited = true; syncConvTimeline(); }
+      },
+    });
+    const bindConvHandle = (handle, which) => {
+      handle.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        handle.setPointerCapture(ev.pointerId);
+        const onMove = (me) => {
+          const r = cSw.getBoundingClientRect();
+          if (!r.width) return;
+          const effD = (isFinite(vid.duration) && vid.duration > 0) ? vid.duration : Math.max(parseMsTime(toInp.value) || 0, 60);
+          const sec = Math.max(0, Math.min(1, (me.clientX - r.left) / r.width)) * effD;
+          const curS = parseMsTime(fromInp.value) || 0;
+          const curE = parseMsTime(toInp.value) || effD;
+          if (which === "s") {
+            fromInp.value = fmtMs(Math.max(0, Math.min(sec, curE - 0.1)));
+          } else {
+            toInp.value = fmtMs(Math.min(effD, Math.max(sec, curS + 0.1)));
+            endEdited = true;
+          }
+          syncConvTimeline();
+        };
+        const onUp = () => {
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onUp);
+        };
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onUp);
+      });
+    };
+    const cHs = el("div", { class: "c-h", role: "slider", tabindex: "0", hidden: !trimOn, "aria-label": "Trim start", style: "left:0%" }, [cHst]);
+    const cHe = el("div", { class: "c-h", role: "slider", tabindex: "0", hidden: !trimOn, "aria-label": "Trim end", style: "left:100%" }, [cHet]);
+    bindConvHandle(cHs, "s");
+    bindConvHandle(cHe, "e");
+    const cSw = el("div", { id: "rc-conv-sw" }, [cTrackBg, cPl, cSel, cPh, cHs, cHe]);
+    cSw.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 || ev.target.closest(".c-h")) return;
+      ev.preventDefault();
+      cSw.setPointerCapture(ev.pointerId);
+      const seekAt = (clientX) => {
+        const r = cSw.getBoundingClientRect();
+        if (!r.width || !(isFinite(vid.duration) && vid.duration > 0)) return;
+        vid.currentTime = Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * vid.duration;
+        syncPv();
+      };
+      seekAt(ev.clientX);
+      const onMove = (me) => seekAt(me.clientX);
+      const onUp = () => {
+        cSw.removeEventListener("pointermove", onMove);
+        cSw.removeEventListener("pointerup", onUp);
+      };
+      cSw.addEventListener("pointermove", onMove);
+      cSw.addEventListener("pointerup", onUp);
+    });
+    fromInp.addEventListener("input", () => syncConvTimeline());
+    toInp.addEventListener("input", () => syncConvTimeline());
 
     const player = el("div", { class: "rc-pl" }, [
       vid,
       ph,
       swapBtn,
-      el("div", { class: "rc-pbot" }, [seek, el("div", { class: "rc-pctl" }, [pp, tm, mu, vol, convTrimTools, tg])]),
+      el("div", { class: "rc-pbot" }, [cSw, el("div", { class: "rc-pctl" }, [pp, tm, mu, vol, convTrimTools, tg])]),
     ]);
     player.addEventListener("dragover", (e) => {
       e.preventDefault();
