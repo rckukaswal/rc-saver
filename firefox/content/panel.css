@@ -557,24 +557,6 @@ label.t { display: block; font-size: 12px; font-weight: 500; color: var(--tx2); 
   pointer-events: none;
   transition: opacity 0.15s ease;
 }
-.watch-larger-row {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0 10px 8px;
-}
-.watch-larger-row button.link {
-  font-size: 11.5px;
-  color: var(--tx2);
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px;
-}
-.watch-larger-row button.link:hover:not(:disabled) {
-  color: var(--acc);
-  text-decoration: underline;
-}
 #big:hover:not(:disabled) { background: #fff; transform: scale(1.05); }
 .vid.playing #big { opacity: 0; pointer-events: none; }
 

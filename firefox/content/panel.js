@@ -2598,7 +2598,7 @@
 
     const playOrPreview = (previewOnlyClip = false) => {
       if (isPastedYouTube) {
-        if (state.url && /^https?:\/\//i.test(state.url)) window.open(state.url, "_blank", "noopener,noreferrer");
+        if (state.url && /^https?:\/\//i.test(state.url)) location.href = state.url;
         return;
       }
       const pv = activePreviewVideo();
@@ -2668,10 +2668,10 @@
     if (isPastedYouTube) {
       vidChildren.push(el("button", {
         class: "open-yt-btn",
-        title: "Open this video on YouTube to play with live mirror & trim",
+        title: "Open this video on YouTube in this tab",
         "aria-label": "Open on YouTube",
         onclick: () => {
-          if (state.url && /^https?:\/\//i.test(state.url)) window.open(state.url, "_blank", "noopener,noreferrer");
+          if (state.url && /^https?:\/\//i.test(state.url)) location.href = state.url;
         },
       }, [svgEl("i-globe", "i s"), "Open on YouTube"]));
     } else {
@@ -2795,15 +2795,6 @@
         el("b", { text: title, title }),
         el("span", { text: subtitle }),
       ]),
-      pageVideo ? el("div", { class: "watch-larger-row" }, [
-        el("button", {
-          class: "link",
-          title: "Scroll to the video on this page",
-          onclick: () => {
-            try { pageVideo.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {}
-          },
-        }, [svgEl("i-globe", "i s"), "Watch larger on page"]),
-      ]) : null,
     ]);
   }
 
