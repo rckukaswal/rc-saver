@@ -3272,6 +3272,80 @@
     render();
   }
 
+  function openBatchConvertSheet(items) {
+    const valid = (items || []).filter((it) => it && it.file && it.folder_id && !state.missingIds.has(it.id));
+    if (!valid.length) {
+      showToast("No local files selected for conversion", "info");
+      return;
+    }
+    if (valid.length === 1) {
+      openConvertOnlySheet(valid[0]);
+      return;
+    }
+    let mode = "a";
+    const ty = el("select", { "aria-label": "Output type" });
+    const fo = el("select", { "aria-label": "Output format" });
+    const qu = el("select", { "aria-label": "Output quality" });
+    const modeLabels = { va: "Video", a: "Audio", v: "Video (no audio)" };
+    ["a", "va", "v"].forEach((k) => ty.appendChild(el("option", { value: k, text: modeLabels[k] })));
+    ty.value = mode;
+    const fmtKind = () => (mode === "a" ? "audio" : "video");
+    const fillQ = () => {
+      qu.innerHTML = "";
+      const row = CONVERT_FORMAT_MATRIX[fmtKind()].find((x) => x[0] === fo.value) || CONVERT_FORMAT_MATRIX[fmtKind()][0];
+      row[2].forEach((qv) => qu.appendChild(el("option", { value: qv, text: QUALITY_LABEL[qv] || qv })));
+    };
+    const fillF = () => {
+      fo.innerHTML = "";
+      CONVERT_FORMAT_MATRIX[fmtKind()].forEach(([val, lbl]) => fo.appendChild(el("option", { value: val, text: lbl })));
+      fillQ();
+    };
+    ty.onchange = () => { mode = ty.value; fillF(); };
+    fo.onchange = fillQ;
+    fillF();
+
+    openSheet(el("b", { class: "rc-sheet-ttl" }, [svgEl("i-ref", "i s"), `Convert ${valid.length} files`]), [
+      el("div", { class: "rc-note-orig", text: `Converts ${valid.length} selected files in parallel. Originals stay untouched.` }),
+      el("div", { class: "rc-three" }, [
+        el("div", { class: "rc-col" }, [el("small", { text: "Type" }), ty]),
+        el("div", { class: "rc-col" }, [el("small", { text: "Format" }), fo]),
+        el("div", { class: "rc-col" }, [el("small", { text: "Quality" }), qu]),
+      ]),
+    ], [
+      el("button", {
+        class: "pri",
+        onclick: () => {
+          resetBatchIfIdle();
+          valid.forEach((item) => {
+            const baseTitle = String(item.title || item.file).replace(/\s*\((?:MP4|WEBM|MKV|MOV|AVI|WMV|FLV|3GP|MP3|M4A|AAC|OGG|OPUS|WMA|WAV|FLAC|AIFF)\)$/i, "");
+            state.jobs.unshift(createJobObject({
+              kind: "convert",
+              url: item.url || "",
+              title: `${baseTitle} (${fo.value.toUpperCase()})`,
+              format: fo.value,
+              quality: qu.value,
+              folder_id: item.folder_id,
+              convertArgs: {
+                folder_id: item.folder_id,
+                file: item.file,
+                mode,
+                format: fo.value,
+                quality: qu.value,
+                trim: null,
+              },
+            }));
+          });
+          state.selectedIds.clear();
+          state.view = "queue";
+          state.queueStatusFilter = "";
+          closeOverlays();
+          pumpQueue();
+          render();
+        },
+      }, `Convert (${valid.length})`),
+    ]);
+  }
+
   function openConvertOnlySheet(item) {
     if (!item.file || !item.folder_id) {
       sayFileFooter("Saved file is unavailable for conversion", 3000);
@@ -3476,16 +3550,17 @@
     const pickDiskSource = async () => {
       const r = await helperCmd("choose_file");
       if (!r.ok || !r.data || !r.data.file_id) return;
+      const pickedName = r.data.name || r.data.file || "file";
       activeSource = {
         kind: "local_id",
         folder_id: state.defaultFolderId || "downloads",
         file_id: r.data.file_id,
-        file: r.data.file || "file",
-        title: r.data.file || "file",
+        file: pickedName,
+        title: pickedName,
         url: "",
-        format: extOf(r.data.file),
+        format: extOf(pickedName),
       };
-      state.convTarget = { item: { file_id: r.data.file_id, file: r.data.file, title: r.data.file, folder_id: activeSource.folder_id }, opts: {} };
+      state.convTarget = { item: { file_id: r.data.file_id, file: pickedName, title: pickedName, folder_id: activeSource.folder_id }, opts: {} };
       srcText.textContent = activeSource.file;
       srcText.title = activeSource.file;
       err.hidden = true;
@@ -3920,6 +3995,18 @@
     });
 
     const convClips = [];
+    let mergeClips = false;
+    const mergeLabel = el("label", { hidden: true, style: "display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--tx2);margin-right:auto;cursor:pointer" }, [
+      el("input", {
+        type: "checkbox",
+        checked: false,
+        onchange: (e) => {
+          mergeClips = e.target.checked;
+          saveBtn.textContent = convClips.length > 1 ? (mergeClips ? `Merge (${convClips.length})` : `Save (${convClips.length} clips)`) : "Save";
+        },
+      }),
+      "Merge into 1 file",
+    ]);
     const clipsBar = el("div", { class: "rc-clips-bar", hidden: !trimOn });
     const renderClipsBar = () => {
       clipsBar.hidden = !trimOn;
@@ -3955,7 +4042,8 @@
           }, "×"),
         ]));
       });
-      saveBtn.textContent = convClips.length > 1 ? `Save (${convClips.length} clips)` : "Save";
+      mergeLabel.hidden = !(convClips.length > 1 && activeSource && activeSource.kind === "folder");
+      saveBtn.textContent = convClips.length > 1 ? (mergeClips && !mergeLabel.hidden ? `Merge (${convClips.length})` : `Save (${convClips.length} clips)`) : "Save";
     };
 
     const saveBtn = el("button", {
@@ -3985,36 +4073,58 @@
         }
         const baseTitle = String(activeSource.title || activeSource.file).replace(/\s*\((?:MP4|WEBM|MKV|MOV|AVI|WMV|FLV|3GP|MP3|M4A|AAC|OGG|OPUS|WMA|WAV|FLAC|AIFF)\)$/i, "");
         resetBatchIfIdle();
-        trimList.forEach((trim, i) => {
-          const clipSuffix = trimList.length > 1 ? ` #${i + 1}` : "";
-          const job = activeSource.kind === "folder"
-            ? createJobObject({
-                kind: "convert",
-                url: activeSource.url || "",
-                title: `${baseTitle}${clipSuffix} (${fo.value.toUpperCase()})`,
-                format: fo.value,
-                quality: qu.value,
-                folder_id: activeSource.folder_id,
-                convertArgs: {
-                  folder_id: activeSource.folder_id,
-                  file: activeSource.file,
-                  mode,
+        if (activeSource.kind === "folder" && mergeClips && trimList.length >= 2 && trimList.every(Boolean)) {
+          const job = createJobObject({
+            kind: "convert",
+            url: activeSource.url || "",
+            title: `${baseTitle} (Merged ${trimList.length} clips)`,
+            format: fo.value,
+            quality: qu.value,
+            folder_id: activeSource.folder_id,
+            convertArgs: {
+              folder_id: activeSource.folder_id,
+              file: activeSource.file,
+              mode,
+              format: fo.value,
+              quality: qu.value,
+              clips: trimList,
+              merge: true,
+            },
+          });
+          state.jobs.unshift(job);
+        } else {
+          trimList.forEach((trim, i) => {
+            const clipSuffix = trimList.length > 1 ? ` #${i + 1}` : "";
+            const safeQ = activeSource.kind === "local_id" && qu.value === "original" ? "best" : qu.value;
+            const job = activeSource.kind === "folder"
+              ? createJobObject({
+                  kind: "convert",
+                  url: activeSource.url || "",
+                  title: `${baseTitle}${clipSuffix} (${fo.value.toUpperCase()})`,
                   format: fo.value,
                   quality: qu.value,
+                  folder_id: activeSource.folder_id,
+                  convertArgs: {
+                    folder_id: activeSource.folder_id,
+                    file: activeSource.file,
+                    mode,
+                    format: fo.value,
+                    quality: qu.value,
+                    trim,
+                  },
+                })
+              : createJobObject({
+                  kind: "download",
+                  file_id: activeSource.file_id,
+                  title: `${baseTitle}${clipSuffix} (${fo.value.toUpperCase()})`,
+                  format: fo.value,
+                  quality: safeQ,
+                  folder_id: activeSource.folder_id || state.defaultFolderId || "downloads",
                   trim,
-                },
-              })
-            : createJobObject({
-                kind: "download",
-                file_id: activeSource.file_id,
-                title: `${baseTitle}${clipSuffix} (${fo.value.toUpperCase()})`,
-                format: fo.value,
-                quality: qu.value,
-                folder_id: activeSource.folder_id || state.defaultFolderId || "downloads",
-                trim,
-              });
-          state.jobs.unshift(job);
-        });
+                });
+            state.jobs.unshift(job);
+          });
+        }
         cleanupConvMedia();
         state.convTarget = null;
         state.view = "queue";
@@ -4044,6 +4154,7 @@
       ]),
       err,
       el("div", { class: "rc-conv-acts" }, [
+        mergeLabel,
         activeSource ? el("button", {
           class: "sec",
           onclick: () => {
@@ -4152,6 +4263,7 @@
         selBar.appendChild(el("button", { class: "ic", "aria-label": "Exit selection", onclick: () => { state.selectedIds.clear(); renderFileListRows(); } }, svgEl("i-cx", "i s")));
         selBar.appendChild(el("b", { class: "grow", text: `${n} selected` }));
         selBar.appendChild(el("button", { class: "sm", onclick: () => { if (allSel) state.selectedIds.clear(); else vis.forEach((x) => state.selectedIds.add(x.id)); renderFileListRows(); } }, allSel ? "Deselect all" : `Select all (${vis.length})`));
+        selBar.appendChild(el("button", { class: "ic", title: "Convert selected", "aria-label": "Convert selected", onclick: () => openBatchConvertSheet(picked) }, svgEl("i-ref", "i s")));
         selBar.appendChild(el("button", { class: "ic", title: "Copy links", "aria-label": "Copy links", onclick: () => copyLinksSheet(picked) }, svgEl("i-link", "i s")));
         selBar.appendChild(el("button", { class: "ic", title: "Remove from list", "aria-label": "Remove from list", onclick: () => dropHistoryItems([...state.selectedIds]) }, svgEl("i-minus", "i s")));
       }
@@ -4520,6 +4632,7 @@
         selBar.appendChild(el("button", { class: "ic", "aria-label": "Exit selection", onclick: () => { state.selectedIds.clear(); renderQueueBody(); } }, svgEl("i-cx", "i s")));
         selBar.appendChild(el("b", { class: "grow", text: `${n} selected` }));
         selBar.appendChild(el("button", { class: "sm", onclick: () => { if (allSel) state.selectedIds.clear(); else doneItems.forEach((x) => state.selectedIds.add(x.id)); renderQueueBody(); } }, allSel ? "Deselect all" : `Select all (${doneItems.length})`));
+        selBar.appendChild(el("button", { class: "ic", title: "Convert selected", "aria-label": "Convert selected", onclick: () => openBatchConvertSheet(picked) }, svgEl("i-ref", "i s")));
         selBar.appendChild(el("button", { class: "ic", title: "Copy links", "aria-label": "Copy links", onclick: () => copyLinksSheet(picked) }, svgEl("i-link", "i s")));
         selBar.appendChild(el("button", { class: "ic", title: "Remove from list", "aria-label": "Remove from list", onclick: () => dropHistoryItems([...state.selectedIds]) }, svgEl("i-minus", "i s")));
       }

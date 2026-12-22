@@ -1013,14 +1013,98 @@ func updateStagePhase(fw *FrameWriter, job *ActiveJob, stage, phase string, pct 
 	_ = fw.Emit(job.snap.ID, "progress", job.Snapshot())
 }
 
+func runMergeClips(ctx context.Context, ffPath string, folder FolderEntry, inPath, base, ext, mode, quality string, clips []TrimSpec, fw *FrameWriter, job *ActiveJob) (map[string]any, error) {
+	tmpDir, err := os.MkdirTemp("", "rc-saver-merge-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	q := strings.ToLower(strings.TrimSpace(quality))
+	isAudioOnly := mode == "a" || allowedFormats[ext] == "audio"
+	listLines := make([]string, 0, len(clips))
+	for i, c := range clips {
+		partPath := filepath.Join(tmpDir, fmt.Sprintf("part_%03d.%s", i, ext))
+		cArgs := []string{
+			"-y",
+			"-ss", formatFFmpegTimestamp(c.Start),
+			"-to", formatFFmpegTimestamp(c.End),
+			"-i", inPath,
+		}
+		if isAudioOnly {
+			cArgs = append(cArgs, "-vn")
+			if q == "320" || q == "256" || q == "192" || q == "128" || q == "96" || q == "64" {
+				cArgs = append(cArgs, "-b:a", q+"k")
+			}
+		} else {
+			if mode == "v" {
+				cArgs = append(cArgs, "-an")
+			}
+			switch q {
+			case "1080p":
+				cArgs = append(cArgs, "-vf", "scale=-2:1080")
+			case "720p":
+				cArgs = append(cArgs, "-vf", "scale=-2:720")
+			case "480p":
+				cArgs = append(cArgs, "-vf", "scale=-2:480")
+			case "360p":
+				cArgs = append(cArgs, "-vf", "scale=-2:360")
+			}
+		}
+		cArgs = append(cArgs, partPath)
+		pct := float64(i) / float64(len(clips)+1) * 90.0
+		if pct < 5 {
+			pct = 5
+		}
+		updateStagePhase(fw, job, "merging", "convert", pct)
+		cmd := exec.CommandContext(ctx, ffPath, cArgs...)
+		configureKillProcessGroup(cmd)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("%s: cancelled", ErrCancelled)
+			}
+			return nil, errors.New(MaskURLs(firstLine(string(out))))
+		}
+		escaped := strings.ReplaceAll(partPath, "'", "'\\''")
+		listLines = append(listLines, fmt.Sprintf("file '%s'", escaped))
+	}
+
+	listPath := filepath.Join(tmpDir, "concat.txt")
+	if err := os.WriteFile(listPath, []byte(strings.Join(listLines, "\n")+"\n"), 0600); err != nil {
+		return nil, err
+	}
+	outPath := uniqueOutputPath(filepath.Join(folder.Path, fmt.Sprintf("%s_merged_%dclips.%s", base, len(clips), ext)))
+	updateStagePhase(fw, job, "merging", "convert", 92)
+	mCmd := exec.CommandContext(ctx, ffPath, "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", outPath)
+	configureKillProcessGroup(mCmd)
+	if out, err := mCmd.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("%s: cancelled", ErrCancelled)
+		}
+		return nil, errors.New(MaskURLs(firstLine(string(out))))
+	}
+	st, err := os.Stat(outPath)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"file":         filepath.Base(outPath),
+		"folder_id":    folder.ID,
+		"folder_label": folder.Label,
+		"size_bytes":   st.Size(),
+	}, nil
+}
+
 // ConvertFileArgs describes an offline trim/convert operation on an already-saved file inside a registered folder.
 type ConvertFileArgs struct {
-	FolderID string    `json:"folder_id"`
-	File     string    `json:"file"`
-	Mode     string    `json:"mode"` // "va" (video+audio) | "a" (audio only) | "v" (video no audio)
-	Format   string    `json:"format"`
-	Quality  string    `json:"quality,omitempty"`
-	Trim     *TrimSpec `json:"trim,omitempty"`
+	FolderID string     `json:"folder_id"`
+	File     string     `json:"file"`
+	Mode     string     `json:"mode"` // "va" (video+audio) | "a" (audio only) | "v" (video no audio)
+	Format   string     `json:"format"`
+	Quality  string     `json:"quality,omitempty"`
+	Trim     *TrimSpec  `json:"trim,omitempty"`
+	Clips    []TrimSpec `json:"clips,omitempty"`
+	Merge    bool       `json:"merge,omitempty"`
 }
 
 func RunConvertFile(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *FrameWriter, job *ActiveJob, args ConvertFileArgs) (map[string]any, error) {
@@ -1053,6 +1137,17 @@ func RunConvertFile(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *
 		}
 	}
 	base := strings.TrimSuffix(filepath.Base(inPath), filepath.Ext(inPath))
+	if args.Merge && len(args.Clips) >= 2 {
+		if len(args.Clips) > 50 {
+			return nil, fmt.Errorf("%s: too many clips to merge (max 50)", ErrBadArgs)
+		}
+		for i := range args.Clips {
+			if err := ValidateTrim(&args.Clips[i]); err != nil {
+				return nil, err
+			}
+		}
+		return runMergeClips(ctx, ffPath, folder, inPath, base, ext, mode, args.Quality, args.Clips, fw, job)
+	}
 	tag := "_converted"
 	if args.Trim != nil {
 		tag = fmt.Sprintf("_clip_%s-%s", compactClipTime(args.Trim.Start), compactClipTime(args.Trim.End))

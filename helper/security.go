@@ -69,8 +69,9 @@ var allowedFormats = map[string]string{
 }
 
 var allowedVideoQualities = map[string]int{
-	"best":  0,
-	"2160p": 2160,
+	"best":     0,
+	"original": 0,
+	"2160p":    2160,
 	"1080p": 1080,
 	"720p":  720,
 	"480p":  480,
@@ -79,6 +80,7 @@ var allowedVideoQualities = map[string]int{
 
 var allowedAudioQualities = map[string]string{
 	"best":     "0",
+	"original": "0",
 	"lossless": "0",
 	"320":      "320K",
 	"256":      "256K",
