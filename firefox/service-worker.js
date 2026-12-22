@@ -9,6 +9,7 @@ let nativePort = null;
 let reqSeq = 0;
 const pending = new Map(); // id -> { resolve, reject, timer }
 const activeJobs = new Set();
+const pendingReopenTabs = new Set();
 
 let helperState = {
   status: "unknown", // unknown | not_found | update_needed | setup | connected
@@ -290,6 +291,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             setHelperState({ autoUpdateYtdlp: payloadArgs.auto_update_ytdlp });
           }
           sendResponse({ ok: true, data });
+          return;
+        }
+        case "RC_REOPEN_NEXT_LOAD": {
+          if (sender && sender.tab && typeof sender.tab.id === "number") {
+            pendingReopenTabs.add(sender.tab.id);
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+        case "RC_CONSUME_REOPEN": {
+          const tid = sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : null;
+          const reopen = tid !== null && pendingReopenTabs.has(tid);
+          if (reopen) pendingReopenTabs.delete(tid);
+          sendResponse({ ok: true, reopen });
           return;
         }
         case "RC_HISTORY_GET": {

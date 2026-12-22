@@ -2604,7 +2604,9 @@
 
     const playOrPreview = (previewOnlyClip = false) => {
       if (isPastedYouTube) {
-        if (state.url && /^https?:\/\//i.test(state.url)) location.href = state.url;
+        if (state.url && /^https?:\/\//i.test(state.url)) {
+          bgSend({ type: "RC_REOPEN_NEXT_LOAD" }).finally(() => { location.href = state.url; });
+        }
         return;
       }
       const pv = activePreviewVideo();
@@ -2677,7 +2679,9 @@
         title: "Open this video on YouTube in this tab",
         "aria-label": "Open on YouTube",
         onclick: () => {
-          if (state.url && /^https?:\/\//i.test(state.url)) location.href = state.url;
+          if (state.url && /^https?:\/\//i.test(state.url)) {
+            bgSend({ type: "RC_REOPEN_NEXT_LOAD" }).finally(() => { location.href = state.url; });
+          }
         },
       }, [svgEl("i-globe", "i s"), "Open on YouTube"]));
     } else {
@@ -3636,9 +3640,43 @@
       oninput: () => { vid.muted = false; vid.volume = Number(vol.value) / 100; syncPv(); },
     });
     const trBox = el("div", { class: "rc-trbox", hidden: !trimOn });
+    const convTrimTools = el("div", {
+      class: `trim-tools${trimOn ? " open" : ""}`,
+      style: "margin-left:auto",
+      "aria-hidden": String(!trimOn),
+    }, [
+      el("button", {
+        class: "pb",
+        tabindex: trimOn ? "0" : "-1",
+        title: "Set start",
+        "aria-label": "Set start",
+        onclick: (e) => setTimeSmart("start", e.currentTarget),
+      }, svgEl("i-mark-in", "i s")),
+      el("button", {
+        class: "pb",
+        tabindex: trimOn ? "0" : "-1",
+        title: "Preview clip",
+        "aria-label": "Preview clip",
+        onclick: () => {
+          const s = parseMsTime(fromInp.value);
+          const e = parseMsTime(toInp.value);
+          if (!(e > s)) { err.textContent = "End must be after start."; err.hidden = false; return; }
+          err.hidden = true;
+          if (vid.src && !vid.hidden) { vid.currentTime = s; vid.play().catch(() => {}); }
+          else if (activeSource && activeSource.kind === "folder") helperCmd("open_file", { folder_id: activeSource.folder_id, file: activeSource.file });
+          else showToast("Load a video first to preview", "info");
+        },
+      }, svgEl("i-play", "i s")),
+      el("button", {
+        class: "pb",
+        tabindex: trimOn ? "0" : "-1",
+        title: "Set end",
+        "aria-label": "Set end",
+        onclick: (e) => setTimeSmart("end", e.currentTarget),
+      }, svgEl("i-mark-out", "i s")),
+    ]);
     const tg = el("button", {
       class: `pb${trimOn ? " on" : ""}`,
-      style: "margin-left:auto",
       title: "Trim: choose start and end",
       "aria-label": "Trim: choose start and end",
       "aria-pressed": String(trimOn),
@@ -3646,6 +3684,9 @@
         trimOn = !trimOn;
         tg.classList.toggle("on", trimOn);
         tg.setAttribute("aria-pressed", String(trimOn));
+        convTrimTools.classList.toggle("open", trimOn);
+        convTrimTools.setAttribute("aria-hidden", String(!trimOn));
+        convTrimTools.querySelectorAll("button").forEach((b) => { b.tabIndex = trimOn ? 0 : -1; });
         trBox.hidden = !trimOn;
         if (!trimOn) { try { vid.pause(); } catch {} err.hidden = true; }
       },
@@ -3729,7 +3770,7 @@
       vid,
       ph,
       swapBtn,
-      el("div", { class: "rc-pbot" }, [seek, el("div", { class: "rc-pctl" }, [pp, tm, mu, vol, tg])]),
+      el("div", { class: "rc-pbot" }, [seek, el("div", { class: "rc-pctl" }, [pp, tm, mu, vol, convTrimTools, tg])]),
     ]);
     player.addEventListener("dragover", (e) => {
       e.preventDefault();
@@ -4984,6 +5025,10 @@
     let reopenTab = false;
     if (!STANDALONE) {
       try { reopenTab = sessionStorage.getItem("rc_saver_open") === "1"; } catch {}
+      if (!reopenTab) {
+        const rr = await bgSend({ type: "RC_CONSUME_REOPEN" });
+        if (rr && rr.ok && rr.reopen) reopenTab = true;
+      }
     }
     if (STANDALONE || reopenTab) {
       await setOpen(true);

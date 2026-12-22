@@ -2186,7 +2186,27 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rc-conv .rc-pl { height: 158px; flex: 0 0 auto; }
+.rc-conv .rc-pl {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  flex: 0 0 auto;
+}
+.rc-conv .rc-pctl button.pb {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.rc-conv .rc-pctl button.pb:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.rc-conv .rc-pctl button.pb.on { background: var(--acc); color: #fff; }
+.rc-conv .trim-tools button.pb { width: 26px; height: 26px; }
+.rc-conv .rc-pctl .rc-ptime { margin-right: 2px; }
 .rc-conv .rc-trbox {
   background: var(--surf2);
   border: 1px solid var(--bd);
