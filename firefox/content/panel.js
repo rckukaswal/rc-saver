@@ -2747,54 +2747,56 @@
           style: "height:26px;padding:0 7px;font-size:11.5px",
           onclick: () => { state.playlistOpen = true; render(); },
         }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
-        el("div", {
-          id: "rc-trim-tools",
-          class: `trim-tools${state.trimOpen ? " open" : ""}`,
-          "aria-hidden": String(!state.trimOpen),
-        }, [
+        el("div", { class: "trim-capsule" }, [
+          el("div", {
+            id: "rc-trim-tools",
+            class: `trim-tools${state.trimOpen ? " open" : ""}`,
+            "aria-hidden": String(!state.trimOpen),
+          }, [
+            el("button", {
+              class: "ic",
+              tabindex: state.trimOpen ? "0" : "-1",
+              title: "Set start",
+              "aria-label": "Set start",
+              onclick: () => {
+                const pv = activePreviewVideo();
+                const cur = pv ? pv.currentTime : state.cur;
+                if (pv && !state.duration && isFinite(pv.duration)) state.duration = pv.duration;
+                const maxEnd = state.trimEnd || (pv && isFinite(pv.duration) ? pv.duration : state.duration || 60);
+                state.trimStart = Math.max(0, Math.min(cur, maxEnd - 0.1));
+                updateTrimDOM();
+              },
+            }, svgEl("i-mark-in", "i s")),
+            el("button", {
+              class: "ic",
+              tabindex: state.trimOpen ? "0" : "-1",
+              title: "Preview clip",
+              "aria-label": "Preview clip",
+              onclick: () => playOrPreview(true),
+            }, svgEl("i-play", "i s")),
+            el("button", {
+              class: "ic",
+              tabindex: state.trimOpen ? "0" : "-1",
+              title: "Set end",
+              "aria-label": "Set end",
+              onclick: () => {
+                const pv = activePreviewVideo();
+                const cur = pv ? pv.currentTime : state.cur;
+                if (pv && !state.duration && isFinite(pv.duration)) state.duration = pv.duration;
+                state.trimEnd = Math.max(state.trimStart + 0.1, cur);
+                updateTrimDOM();
+              },
+            }, svgEl("i-mark-out", "i s")),
+          ]),
           el("button", {
-            class: "ic",
-            tabindex: state.trimOpen ? "0" : "-1",
-            title: "Set start",
-            "aria-label": "Set start",
-            onclick: () => {
-              const pv = activePreviewVideo();
-              const cur = pv ? pv.currentTime : state.cur;
-              if (pv && !state.duration && isFinite(pv.duration)) state.duration = pv.duration;
-              const maxEnd = state.trimEnd || (pv && isFinite(pv.duration) ? pv.duration : state.duration || 60);
-              state.trimStart = Math.max(0, Math.min(cur, maxEnd - 0.1));
-              updateTrimDOM();
-            },
-          }, svgEl("i-mark-in", "i s")),
-          el("button", {
-            class: "ic",
-            tabindex: state.trimOpen ? "0" : "-1",
-            title: "Preview clip",
-            "aria-label": "Preview clip",
-            onclick: () => playOrPreview(true),
-          }, svgEl("i-play", "i s")),
-          el("button", {
-            class: "ic",
-            tabindex: state.trimOpen ? "0" : "-1",
-            title: "Set end",
-            "aria-label": "Set end",
-            onclick: () => {
-              const pv = activePreviewVideo();
-              const cur = pv ? pv.currentTime : state.cur;
-              if (pv && !state.duration && isFinite(pv.duration)) state.duration = pv.duration;
-              state.trimEnd = Math.max(state.trimStart + 0.1, cur);
-              updateTrimDOM();
-            },
-          }, svgEl("i-mark-out", "i s")),
+            id: "rc-trim-toggle",
+            class: `ic ${state.trimOpen ? "on" : ""}`,
+            "aria-label": "Trim clip",
+            title: "Trim clip (turn off = full video)",
+            "aria-expanded": state.trimOpen ? "true" : "false",
+            onclick: toggleTrimModeDOM,
+          }, svgEl("i-cut", "i s")),
         ]),
-        el("button", {
-          id: "rc-trim-toggle",
-          class: `ic ${state.trimOpen ? "on" : ""}`,
-          "aria-label": "Trim clip",
-          title: "Trim clip (turn off = full video)",
-          "aria-expanded": state.trimOpen ? "true" : "false",
-          onclick: toggleTrimModeDOM,
-        }, svgEl("i-cut", "i s")),
       ]),
     ]);
     vidChildren.push(ctl);
@@ -3642,7 +3644,6 @@
     const trBox = el("div", { class: "rc-trbox", hidden: !trimOn });
     const convTrimTools = el("div", {
       class: `trim-tools${trimOn ? " open" : ""}`,
-      style: "margin-left:auto",
       "aria-hidden": String(!trimOn),
     }, [
       el("button", {
@@ -3693,6 +3694,7 @@
       },
     }, svgEl("i-cut", "i s"));
 
+    const convBadge = el("span", { class: "rc-conv-badge", text: fmtKind() === "audio" ? "Full audio" : "Full video" });
     const syncConvTimeline = () => {
       const d = isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 0;
       const effD = d || Math.max(parseMsTime(toInp.value) || 0, 60);
@@ -3711,6 +3713,24 @@
         cHe.style.left = pc(e);
         if (shadow.activeElement !== cHst) cHst.value = fmtPrecise(s);
         if (shadow.activeElement !== cHet) cHet.value = fmtPrecise(e);
+        const w = cSw.offsetWidth;
+        if (w > 0) {
+          const LW = 68;
+          const xs = (s / effD) * w;
+          const xe = (e / effD) * w;
+          let cs = Math.max(LW / 2 - 4, Math.min(xs, w - LW / 2 + 4));
+          let ce = Math.max(LW / 2 - 4, Math.min(xe, w - LW / 2 + 4));
+          if (ce - cs < LW + 6) {
+            const mid = Math.max(LW / 2 + 2, Math.min((cs + ce) / 2, w - LW / 2 - 2));
+            cs = Math.max(LW / 2 - 4, mid - LW / 2 - 3);
+            ce = Math.min(w - LW / 2 + 4, cs + LW + 6);
+          }
+          cHst.style.transform = `translateX(calc(-50% + ${cs - xs}px))`;
+          cHet.style.transform = `translateX(calc(-50% + ${ce - xe}px))`;
+        }
+        convBadge.textContent = `Clip ${fmtPrecise(e - s)}`;
+      } else {
+        convBadge.textContent = fmtKind() === "audio" ? "Full audio" : "Full video";
       }
     };
 
@@ -3876,7 +3896,14 @@
       vid,
       ph,
       swapBtn,
-      el("div", { class: "rc-pbot" }, [cSw, el("div", { class: "rc-pctl" }, [pp, tm, mu, vol, convTrimTools, tg])]),
+      convBadge,
+      el("div", { class: "rc-pbot" }, [
+        cSw,
+        el("div", { class: "rc-pctl" }, [
+          pp, tm, mu, vol,
+          el("div", { class: "trim-capsule", style: "margin-left:auto" }, [convTrimTools, tg]),
+        ]),
+      ]),
     ]);
     player.addEventListener("dragover", (e) => {
       e.preventDefault();
@@ -3968,7 +3995,6 @@
       ]),
       el("div", { class: "rc-conv-src" }, [srcText]),
       player,
-      trBox,
       el("div", { class: "rc-three" }, [
         el("div", { class: "rc-col" }, [el("small", { text: "Type" }), ty]),
         el("div", { class: "rc-col" }, [el("small", { text: "Format" }), fo]),
