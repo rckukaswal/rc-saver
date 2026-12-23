@@ -366,8 +366,10 @@
   background: var(--neu);
   border: 0;
 }
-.hd-tab {
+#panel .hd-tabs .hd-tab {
   border: 0;
+  height: auto;
+  min-height: 0;
   background: transparent;
   color: var(--tx2);
   padding: 6px 14px;
@@ -379,10 +381,10 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.hd-tab:hover:not(:disabled) {
+#panel .hd-tabs .hd-tab:hover:not(:disabled) {
   color: var(--tx);
 }
-.hd-tab.on {
+#panel .hd-tabs .hd-tab.on {
   background: var(--surf);
   color: var(--tx);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
