@@ -6025,7 +6025,7 @@
         renderQueueBody();
       },
     }, "Reset");
-    const frow = el("div", { class: "fl-frow", hidden: !state.queueFilterOpen }, [statusSel, typeSel, sortSel, resetBtn]);
+    const frow = el("div", { class: "fl-frow", hidden: !state.queueFilterOpen }, [typeSel, sortSel, resetBtn]);
     const fBtn = el("button", {
       id: "rc-q-fbtn",
       class: `fl-fbtn${filterActive ? " on" : ""}`,
@@ -6046,8 +6046,15 @@
       el("div", { class: "q-top-wrap", hidden: c.active === 0 }, [sumCard]),
       selBar,
       el("div", { class: "fl-bar", style: "border-bottom:1px solid var(--bd)" }, [
+        statusSel,
         el("div", { class: "fl-search-wrap" }, [svgEl("i-search", "i s"), searchInp]),
         fBtn,
+        el("div", { class: "dl-tb-r" }, [
+          c.active > 0 ? el("button", {
+            disabled: onlyCv,
+            onclick: pauseOrResumeAll,
+          }, hasRunningOrQueued || onlyCv ? "Pause all" : "Resume all") : null,
+        ]),
       ]),
       frow,
       failBar,
@@ -6244,6 +6251,29 @@
         el("div", { class: "rc-set-grp" }, [
           el("p", { class: "rc-set-lbl", text: "Downloads" }),
           el("div", { class: "rc-set-card" }, [
+            el("div", { class: "rc-set-row" }, [
+              el("span", { text: "Parallel downloads" }),
+              el("select", {
+                "aria-label": "Parallel downloads",
+                onchange: (e) => {
+                  state.parallelCount = Math.max(1, Math.min(6, Number(e.target.value) || 4));
+                  savePref({ rc_parallel: state.parallelCount });
+                  pumpQueue();
+                },
+              }, [1, 2, 3, 4, 5, 6].map((n) => el("option", { value: String(n), selected: state.parallelCount === n, text: `${n}x` }))),
+            ]),
+            el("label", { class: "rc-set-row", style: "cursor:pointer" }, [
+              el("span", { text: "Split convert" }),
+              el("input", {
+                type: "checkbox",
+                checked: state.splitConvert,
+                onchange: (e) => {
+                  state.splitConvert = e.target.checked;
+                  savePref({ rc_split_convert: state.splitConvert });
+                  pumpQueue();
+                },
+              }),
+            ]),
             el("label", { class: "rc-set-row", style: "cursor:pointer" }, [
               el("span", { text: "Download notification" }),
               el("input", {

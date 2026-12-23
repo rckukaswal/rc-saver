@@ -569,12 +569,62 @@
   margin-right: auto;
   box-sizing: border-box;
 }
-#panel.rc-desktop .fl-shell {
+#panel.rc-desktop .fl-shell,
+#panel.rc-desktop .view-shell {
   width: 100%;
   max-width: 1040px;
   margin: 0 auto;
-  padding: 14px 20px 18px;
+  padding: 12px 20px 16px;
   box-sizing: border-box;
+}
+#panel.rc-desktop .q-top-wrap {
+  display: none !important;
+}
+#panel.rc-desktop .fl-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 10px;
+  border-bottom: 0 !important;
+}
+#panel.rc-desktop .fl-bar select#rc-qst {
+  width: 140px;
+  height: 32px;
+  background: var(--neu);
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--tx);
+}
+#panel.rc-desktop .fl-bar .fl-search-wrap {
+  flex: 0 1 260px;
+  height: 32px;
+}
+#panel.rc-desktop .fl-bar .dl-tb-r {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+#panel.rc-desktop .fl-bar .dl-tb-r button {
+  height: 32px;
+  min-height: 0;
+  font-size: 12.5px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--bd);
+  background: var(--surf);
+}
+#panel.rc-desktop .fl-bar .dl-tb-r button:hover:not(:disabled) {
+  background: var(--neu);
+}
+#panel.rc-desktop .fl-list {
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--surf);
+  overflow-y: auto;
 }
 #panel.rc-desktop .rc-conv {
   width: 100%;
