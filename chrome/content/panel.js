@@ -1982,6 +1982,17 @@
       }
       render();
     };
+    const goHistory = async () => {
+      closeOverlays();
+      cleanupConvMedia();
+      state.selectedIds.clear();
+      state.view = state.view === "history" ? "main" : "history";
+      if (state.view === "history") {
+        await refreshHistoryState();
+        checkMissingFiles();
+      }
+      render();
+    };
     const goConv = () => {
       closeOverlays();
       if (state.view === "convert") {
@@ -2000,7 +2011,8 @@
       ]),
       el("div", { class: "hd-tabs", role: "tablist", "aria-label": "Views" }, [
         el("button", { class: `hd-tab ${state.view === "main" ? "on" : ""}`, onclick: goHome }, "Home"),
-        el("button", { class: `hd-tab ${state.view === "queue" ? "on" : ""}`, onclick: () => { if (state.view !== "queue") goQueue(); } }, qc.active > 0 ? `Downloads (${qc.active})` : "Downloads"),
+        el("button", { class: `hd-tab ${state.view === "queue" ? "on" : ""}`, onclick: () => { if (state.view !== "queue") goQueue(); } }, qc.active > 0 ? `Downloading (${qc.active})` : "Downloading"),
+        el("button", { class: `hd-tab ${state.view === "history" ? "on" : ""}`, onclick: () => { if (state.view !== "history") goHistory(); } }, "History"),
         el("button", { class: `hd-tab ${state.view === "convert" ? "on" : ""}`, disabled: setDis, onclick: () => { if (state.view !== "convert") goConv(); } }, "Converter"),
       ]),
       el("div", { class: "hd-acts" }, [
@@ -2013,12 +2025,18 @@
         el("span", { class: "ic-badge-wrap hd-nav-ic" }, [
           el("button", {
             class: `ic ${state.view === "queue" ? "on" : ""}`,
-            "aria-label": "Downloads queue",
-            title: "Downloads queue",
+            "aria-label": "Downloading",
+            title: "Downloading",
             onclick: goQueue,
           }, svgEl("i-dl")),
           el("span", { id: "rc-qbadge", class: "qbadge", text: String(qc.active), hidden: qc.active === 0 }),
         ]),
+        el("button", {
+          class: `ic hd-nav-ic ${state.view === "history" ? "on" : ""}`,
+          "aria-label": "History",
+          title: "History",
+          onclick: goHistory,
+        }, svgEl("i-hist")),
         el("button", {
           class: `ic hd-nav-ic ${state.view === "convert" ? "on" : ""}`,
           "aria-label": "Converter",
