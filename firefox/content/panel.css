@@ -394,6 +394,45 @@
 #panel.rc-desktop .hd-acts {
   margin-left: auto;
 }
+#panel.rc-desktop .rc-home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
+  gap: 18px;
+  align-items: start;
+  margin-top: 10px;
+}
+#panel.rc-desktop .rc-home-side {
+  background: var(--surf);
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#panel.rc-desktop .rc-home-side .grid3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 0;
+}
+#panel.rc-desktop .rc-home-side .grid3 > div:last-child {
+  grid-column: 1 / -1;
+}
+#panel.rc-desktop .bd {
+  max-width: 1080px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  box-sizing: border-box;
+}
+#panel.rc-desktop .fl-shell {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 14px 20px 18px;
+  box-sizing: border-box;
+}
 #panel.rc-desktop .rc-conv {
   width: 100%;
   max-width: 1080px;

@@ -3112,56 +3112,58 @@
       urlRow,
       srcNote,
       detectedChooser,
-      showEmpty ? renderSupportedSites() : el("div", {}, [
+      showEmpty ? renderSupportedSites() : el("div", { class: "rc-home-grid" }, [
         state.playlistOpen ? renderPlaylistCard() : renderSingleCard(),
-        state.mediaType !== "wa" ? el("div", { class: "grid3" }, [
-          el("div", {}, [el("label", { class: "t", for: "rc-f", text: "Format" }), fmtSelect]),
-          el("div", {}, [el("label", { class: "t", for: "rc-q", text: "Quality" }), qSelect]),
-          el("div", {}, [el("label", { class: "t", for: "rc-d", text: "Save to" }), dSelect]),
-        ]) : null,
-        state.mediaType !== "wa" && state.mediaType !== "file" ? el("div", { class: "opts" }, [
-          el("label", {}, [el("input", { type: "checkbox", checked: state.subtitles, onchange: (e) => { state.subtitles = e.target.checked; } }), "Subtitles"]),
-          el("label", {}, [el("input", { type: "checkbox", checked: state.thumbnail, onchange: (e) => { state.thumbnail = e.target.checked; } }), "Thumbnail"]),
-          showCookies ? el("label", {}, [
-            el("input", {
-              type: "checkbox",
-              checked: state.useCookies,
-              onchange: (e) => {
-                state.useCookies = e.target.checked;
-                savePref({ rc_use_cookies: state.useCookies });
-                if (state.url && state.helperStatus === "connected") scheduleFetchInfo();
-              },
-            }),
-            "Use my browser login (for login-only posts)",
+        el("div", { class: "rc-home-side" }, [
+          state.mediaType !== "wa" ? el("div", { class: "grid3" }, [
+            el("div", {}, [el("label", { class: "t", for: "rc-f", text: "Format" }), fmtSelect]),
+            el("div", {}, [el("label", { class: "t", for: "rc-q", text: "Quality" }), qSelect]),
+            el("div", {}, [el("label", { class: "t", for: "rc-d", text: "Save to" }), dSelect]),
           ]) : null,
-        ]) : null,
-        el("div", { class: "dl-row" }, [
-          el("button", {
-            id: "dl",
-            class: "pri",
-            "data-default-label": state.mediaType === "file" && kind === "audio" ? "Extract audio" : "Download",
-            onclick: startDownload,
-          }, [svgEl("i-dl", "i s"), state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => j.status === "running" && j.url !== state.url) ? "Add to queue" : dlLabel]),
-          state.activeJobId && state.jobs.some((j) => j.id === state.activeJobId && (j.status === "running" || j.status === "queued")) ? el("button", { id: "cancelBtn", class: "danger", onclick: cancelDownload }, "Cancel") : null,
+          state.mediaType !== "wa" && state.mediaType !== "file" ? el("div", { class: "opts" }, [
+            el("label", {}, [el("input", { type: "checkbox", checked: state.subtitles, onchange: (e) => { state.subtitles = e.target.checked; } }), "Subtitles"]),
+            el("label", {}, [el("input", { type: "checkbox", checked: state.thumbnail, onchange: (e) => { state.thumbnail = e.target.checked; } }), "Thumbnail"]),
+            showCookies ? el("label", {}, [
+              el("input", {
+                type: "checkbox",
+                checked: state.useCookies,
+                onchange: (e) => {
+                  state.useCookies = e.target.checked;
+                  savePref({ rc_use_cookies: state.useCookies });
+                  if (state.url && state.helperStatus === "connected") scheduleFetchInfo();
+                },
+              }),
+              "Use my browser login (for login-only posts)",
+            ]) : null,
+          ]) : null,
+          el("div", { class: "dl-row" }, [
+            el("button", {
+              id: "dl",
+              class: "pri",
+              "data-default-label": state.mediaType === "file" && kind === "audio" ? "Extract audio" : "Download",
+              onclick: startDownload,
+            }, [svgEl("i-dl", "i s"), state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => j.status === "running" && j.url !== state.url) ? "Add to queue" : dlLabel]),
+            state.activeJobId && state.jobs.some((j) => j.id === state.activeJobId && (j.status === "running" || j.status === "queued")) ? el("button", { id: "cancelBtn", class: "danger", onclick: cancelDownload }, "Cancel") : null,
+          ]),
+          el("div", { id: "progWrap", class: "prog", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(state.progressPct)), "aria-label": "Download progress" },
+            el("div", { id: "bar", style: `width:${Math.max(0, Math.min(100, state.progressPct))}%` })
+          ),
+          el("div", { class: "st-row" }, [
+            el("p", { id: "st", class: state.statusKind, "aria-live": "polite", text: state.statusText }),
+            state.statusKind === "ok" && state.lastSavedFolderId ? el("button", {
+              class: "sm",
+              title: "Show saved file in folder",
+              onclick: () => helperCmd("show_file", { folder_id: state.lastSavedFolderId, file: state.lastSavedFile || "" }),
+            }, [svgEl("i-folder", "i s"), "Show file"]) : null,
+          ]),
+          state.showUpdateFix ? el("div", { id: "errbox" }, [
+            el("span", { text: "yt-dlp may be out of date. Updating often fixes this." }),
+            el("button", {
+              class: "sm pri",
+              onclick: () => { state.view = "settings"; state.settingsPage = "updates"; refreshTools(true); render(); },
+            }, "Try updating yt-dlp"),
+          ]) : null,
         ]),
-        el("div", { id: "progWrap", class: "prog", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(state.progressPct)), "aria-label": "Download progress" },
-          el("div", { id: "bar", style: `width:${Math.max(0, Math.min(100, state.progressPct))}%` })
-        ),
-        el("div", { class: "st-row" }, [
-          el("p", { id: "st", class: state.statusKind, "aria-live": "polite", text: state.statusText }),
-          state.statusKind === "ok" && state.lastSavedFolderId ? el("button", {
-            class: "sm",
-            title: "Show saved file in folder",
-            onclick: () => helperCmd("show_file", { folder_id: state.lastSavedFolderId, file: state.lastSavedFile || "" }),
-          }, [svgEl("i-folder", "i s"), "Show file"]) : null,
-        ]),
-        state.showUpdateFix ? el("div", { id: "errbox" }, [
-          el("span", { text: "yt-dlp may be out of date. Updating often fixes this." }),
-          el("button", {
-            class: "sm pri",
-            onclick: () => { state.view = "settings"; state.settingsPage = "updates"; refreshTools(true); render(); },
-          }, "Try updating yt-dlp"),
-        ]) : null,
       ]),
     ]);
   }
