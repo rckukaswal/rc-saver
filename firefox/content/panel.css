@@ -213,8 +213,7 @@
 #rc-collapse-tab {
   position: fixed;
   right: 0;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 22px;
   z-index: 2147483646;
   height: 44px;
   padding: 0 9px;

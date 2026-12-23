@@ -2758,8 +2758,10 @@
   function readYouTubeLiveMeta() {
     if (STANDALONE || state.platform !== "YouTube" || state.src !== "tab") return { title: "", channel: "" };
     const titleEl = document.querySelector("ytd-watch-metadata #title h1 yt-formatted-string, h1.ytd-watch-metadata yt-formatted-string, #title h1");
-    const domTitle = (titleEl && titleEl.textContent ? titleEl.textContent : "").trim();
-    const tabTitle = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube$/i, "").trim();
+    const rawDom = (titleEl && titleEl.textContent ? titleEl.textContent : "").trim();
+    const domTitle = /^youtube$/i.test(rawDom) ? "" : rawDom;
+    const rawTab = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube$/i, "").trim();
+    const tabTitle = /^youtube$/i.test(rawTab) ? "" : rawTab;
     const chEl = document.querySelector("#owner ytd-video-owner-renderer #channel-name a, #owner ytd-channel-name #text a, ytd-video-owner-renderer #channel-name yt-formatted-string, #upload-info #channel-name a");
     const channel = (chEl && chEl.textContent ? chEl.textContent : "").trim();
     return { title: domTitle || tabTitle, channel };
@@ -2771,17 +2773,18 @@
     const isDirectVideo = state.mediaType === "video" && state.platform === "Direct video link" && /\.(mp4|webm|mov)(\?|$)/i.test(state.url);
     const ytId = state.platform === "YouTube" ? extractYouTubeId(state.url) : "";
     const ytLive = readYouTubeLiveMeta();
-    const infoTitle = (state.info && state.info.title) || "";
+    const infoTitle = (state.info && state.info.title && !/^youtube$/i.test(state.info.title.trim())) ? state.info.title : "";
     const preferLiveTitle = Boolean(ytLive.title && (state.isRadioMix || !infoTitle || /^Mix\s*-\s*/i.test(infoTitle)));
     const title = state.localFile
       ? state.localFile.name
-      : (preferLiveTitle ? ytLive.title : (infoTitle || ytLive.title)) || (state.mediaType === "wa" ? "Status video" : `${state.platform || "Video"}`);
+      : (preferLiveTitle ? ytLive.title : (infoTitle || ytLive.title))
+        || (state.mediaType === "wa" ? "Status video" : (state.statusText === "Reading video details..." ? "Loading video..." : ""));
     const subtitle = state.localFile
       ? "Local file"
       : (state.info && state.info.uploader && !state.isRadioMix ? state.info.uploader : "")
         || ytLive.channel
         || (state.info && state.info.uploader)
-        || (state.duration > 0 ? fmtMMSS(state.duration) : state.platform);
+        || (state.platform === "YouTube" ? "" : state.platform);
     const badgeText = state.trimOpen && state.trimEnd > state.trimStart
       ? `Clip ${fmtPrecise(state.trimEnd - state.trimStart)}`
       : `Full ${kind}`;
@@ -3097,7 +3100,7 @@
           ytAvatarSrc
             ? el("img", { src: ytAvatarSrc, alt: subtitle, class: "rc-ch-av", referrerpolicy: "no-referrer" })
             : svgEl("i-yt", "i s c-yt"),
-          el("span", { text: subtitle }),
+          el("span", { text: subtitle || (state.statusText === "Reading video details..." ? "Loading..." : "") }),
         ])
       : el("span", { text: subtitle });
     return el("div", { class: "box" }, [
