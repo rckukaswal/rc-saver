@@ -104,7 +104,9 @@
   const QUALITY_OPTIONS = {
     video: [
       { value: "best", label: "Best available" },
-      { value: "2160p", label: "2160p (4K)" },
+      { value: "4320p", label: "8K (4320p)" },
+      { value: "2160p", label: "4K (2160p)" },
+      { value: "1440p", label: "1440p" },
       { value: "1080p", label: "1080p" },
       { value: "720p", label: "720p" },
       { value: "480p", label: "480p" },
@@ -342,6 +344,7 @@
     fileQuery: "",
     fileFilterOpen: false,
     fileTypeFilter: "", // "" | video | audio
+    fileStatusFilter: "done", // "done" | "failed" | "cancelled" | "missing" | ""
     fileDateFilter: "", // "" | 0 | 1 | 7 | 30
     fileSort: "new", // new | old | az | za | big | small
     selectedIds: new Set(),
@@ -1788,6 +1791,7 @@
       job.stage = "done";
       job.percent = 100;
       job.file = (res.data && res.data.file) || "file";
+      job.resolution = (res.data && res.data.resolution) || "";
       job.folder_id = (res.data && res.data.folder_id) || job.folder_id;
       job.folder_label = (res.data && res.data.folder_label) || "";
       job.sizeBytes = (res.data && Number(res.data.size_bytes)) || 0;
@@ -1799,6 +1803,7 @@
         url: job.url,
         format: String(job.format || "").toUpperCase(),
         quality: job.quality,
+        resolution: job.resolution || "",
         file: job.file,
         size_bytes: job.sizeBytes,
         folder_id: job.folder_id,
@@ -3359,10 +3364,25 @@
       },
     }, (FORMAT_OPTIONS[kind] || FORMAT_OPTIONS.video).map((o) => el("option", { value: o.value, selected: state.format === o.value, text: o.label })));
 
+    const dynamicQ = (kind === "video" && state.info && Array.isArray(state.info.qualities) && state.info.qualities.length > 0)
+      ? [
+          {
+            value: "best",
+            label: state.info.best_quality
+              ? `Best available (${state.info.best_quality}${state.info.best_mode ? ` · ${state.info.best_mode}` : ""})`
+              : "Best available",
+          },
+          ...state.info.qualities.map((o) => ({
+            value: o.key,
+            label: `${o.label}${o.mode ? ` · ${o.mode}` : ""}`,
+          })),
+        ]
+      : QUALITY_OPTIONS[kind];
+    if (!dynamicQ.some((o) => o.value === state.quality)) state.quality = "best";
     const qSelect = el("select", {
       id: "rc-q",
       onchange: (e) => { state.quality = e.target.value; },
-    }, QUALITY_OPTIONS[kind].map((o) => el("option", { value: o.value, selected: state.quality === o.value, text: o.label })));
+    }, dynamicQ.map((o) => el("option", { value: o.value, selected: state.quality === o.value, text: o.label })));
 
     const dSelect = el("select", {
       id: "rc-d",
@@ -3506,9 +3526,19 @@
   function getFilteredFileItems(onlyDone) {
     const q = state.fileQuery.trim().toLowerCase();
     const t = state.fileTypeFilter;
+    const sf = state.fileStatusFilter;
     const d = state.fileDateFilter;
     const items = state.history.filter((it) => {
       if (onlyDone && it.status !== "done") return false;
+      if (!onlyDone && sf) {
+        if (sf === "missing") {
+          if (!state.missingIds.has(it.id)) return false;
+        } else if (sf === "done") {
+          if (it.status !== "done" || state.missingIds.has(it.id)) return false;
+        } else if (it.status !== sf) {
+          return false;
+        }
+      }
       if (t) {
         const k = kindOfFormat(it.format || "");
         if (k !== t) return false;
@@ -5729,7 +5759,9 @@
         const sz = humanSize(it.size_bytes);
         const metaParts = [];
         if (sz) metaParts.push(sz);
-        if (it.quality && it.quality !== "best" && it.quality !== "original") {
+        if (it.resolution) {
+          metaParts.push(it.resolution);
+        } else if (it.quality && it.quality !== "best" && it.quality !== "original") {
           metaParts.push(/^\d+$/.test(it.quality) ? `${it.quality} kbps` : it.quality);
         }
         if (it.file && /\[clip /i.test(it.file)) metaParts.push("Trimmed");
@@ -5829,6 +5861,16 @@
       "aria-label": "Filter by type",
       onchange: (e) => { state.fileTypeFilter = e.target.value; state.selectedIds.clear(); renderFileListRows(); },
     }, [["", "All types"], ["video", "Video"], ["audio", "Audio"]].map(([v, l]) => el("option", { value: v, selected: state.fileTypeFilter === v, text: l })));
+    const statusSel = el("select", {
+      "aria-label": "Filter by status",
+      onchange: (e) => { state.fileStatusFilter = e.target.value; state.selectedIds.clear(); renderFileListRows(); },
+    }, [
+      ["done", "Completed"],
+      ["failed", "Failed"],
+      ["cancelled", "Cancelled"],
+      ["missing", "Missing"],
+      ["", "All status"],
+    ].map(([v, l]) => el("option", { value: v, selected: state.fileStatusFilter === v, text: l })));
     const dateSel = el("select", {
       "aria-label": "Filter by date",
       onchange: (e) => { state.fileDateFilter = e.target.value; state.selectedIds.clear(); renderFileListRows(); },
@@ -5902,6 +5944,7 @@
       selBar,
       el("div", { class: "fl-bar", style: "border-bottom:1px solid var(--bd)" }, [
         typeSel,
+        state.view === "history" ? statusSel : null,
         el("div", { class: "fl-search-wrap" }, [svgEl("i-search", "i s"), searchInp]),
         sortBtn,
       ]),

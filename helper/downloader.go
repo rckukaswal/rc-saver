@@ -166,6 +166,7 @@ type ytDLPInfo struct {
 	Extractor   string  `json:"extractor_key"`
 	Type        string  `json:"_type"`
 	PlaylistCnt int     `json:"playlist_count"`
+	Formats     []ytDLPFormat `json:"formats"`
 	Entries     []struct {
 		ID         string  `json:"id"`
 		Title      string  `json:"title"`
@@ -177,6 +178,20 @@ type ytDLPInfo struct {
 	} `json:"entries"`
 }
 
+type ytDLPFormat struct {
+	Height int    `json:"height"`
+	Width  int    `json:"width"`
+	VCodec string `json:"vcodec"`
+	ACodec string `json:"acodec"`
+}
+
+type QualityOption struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Height int    `json:"height"`
+	Mode   string `json:"mode"` // "direct" | "merge" | "convert"
+}
+
 type MediaInfoResult struct {
 	Title         string          `json:"title"`
 	Uploader      string          `json:"uploader"`
@@ -186,6 +201,111 @@ type MediaInfoResult struct {
 	IsPlaylist    bool            `json:"is_playlist"`
 	PlaylistCount int             `json:"playlist_count,omitempty"`
 	Entries       []PlaylistEntry `json:"entries,omitempty"`
+	BestQuality   string          `json:"best_quality,omitempty"`
+	BestMode      string          `json:"best_mode,omitempty"`
+	MaxHeight     int             `json:"max_height,omitempty"`
+	Qualities     []QualityOption `json:"qualities,omitempty"`
+}
+
+func resLabelFromHeight(h int) string {
+	switch {
+	case h >= 4000:
+		return "8K"
+	case h >= 2000:
+		return "4K"
+	case h >= 1300:
+		return "1440p"
+	case h >= 950:
+		return "1080p"
+	case h >= 650:
+		return "720p"
+	case h >= 440:
+		return "480p"
+	case h >= 300:
+		return "360p"
+	case h > 0:
+		return fmt.Sprintf("%dp", h)
+	default:
+		return ""
+	}
+}
+
+func buildQualityOptions(formats []ytDLPFormat) (opts []QualityOption, maxH int, bestLabel string, bestMode string) {
+	hasDirect := map[int]bool{}
+	hasMerge := map[int]bool{}
+	rungs := []struct {
+		key   string
+		label string
+		h     int
+	}{
+		{"4320p", "8K", 4320},
+		{"2160p", "4K", 2160},
+		{"1440p", "1440p", 1440},
+		{"1080p", "1080p", 1080},
+		{"720p", "720p", 720},
+		{"480p", "480p", 480},
+		{"360p", "360p", 360},
+	}
+	for _, f := range formats {
+		vc := strings.ToLower(strings.TrimSpace(f.VCodec))
+		if vc == "" || vc == "none" {
+			continue
+		}
+		// Use short side so portrait reels (1080x1920) map cleanly to 1080p.
+		eff := f.Height
+		if f.Width > 0 && f.Height > 0 && f.Width < f.Height {
+			eff = f.Width
+		}
+		if eff <= 0 {
+			continue
+		}
+		if eff > maxH {
+			maxH = eff
+		}
+		ac := strings.ToLower(strings.TrimSpace(f.ACodec))
+		isDirect := ac != "" && ac != "none"
+		for _, r := range rungs {
+			if eff >= r.h-20 && eff <= r.h+20 {
+				if isDirect {
+					hasDirect[r.h] = true
+				} else {
+					hasMerge[r.h] = true
+				}
+			}
+		}
+	}
+	if maxH <= 0 {
+		return nil, 0, "", ""
+	}
+	for _, r := range rungs {
+		if r.h > maxH+20 {
+			continue
+		}
+		mode := "convert"
+		if hasDirect[r.h] {
+			mode = "direct"
+		} else if hasMerge[r.h] {
+			mode = "merge"
+		}
+		opts = append(opts, QualityOption{
+			Key:    r.key,
+			Label:  r.label,
+			Height: r.h,
+			Mode:   mode,
+		})
+	}
+	bestLabel = resLabelFromHeight(maxH)
+	for _, o := range opts {
+		if o.Mode == "direct" || o.Mode == "merge" {
+			bestLabel = o.Label
+			bestMode = o.Mode
+			break
+		}
+	}
+	if bestMode == "" {
+		bestMode = "merge"
+	}
+	return opts, maxH, bestLabel, bestMode
 }
 
 type PlaylistEntry struct {
@@ -259,6 +379,13 @@ func FetchInfo(ctx context.Context, tm *ToolManager, args InfoArgs) (MediaInfoRe
 		Thumbnail:  parsed.Thumbnail,
 		Extractor:  parsed.Extractor,
 		IsPlaylist: parsed.Type == "playlist" || len(parsed.Entries) > 0,
+	}
+	if len(parsed.Formats) > 0 {
+		opts, maxH, bestLabel, bestMode := buildQualityOptions(parsed.Formats)
+		res.Qualities = opts
+		res.MaxHeight = maxH
+		res.BestQuality = bestLabel
+		res.BestMode = bestMode
 	}
 	if res.IsPlaylist {
 		res.PlaylistCount = len(parsed.Entries)
@@ -870,9 +997,49 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 		return nil, errors.New(MaskURLs(msg))
 	}
 	var sizeBytes int64
+	var resolution string
 	if finalFile != "" {
-		if info, serr := os.Stat(filepath.Join(folder.Path, finalFile)); serr == nil {
+		fullPath := filepath.Join(folder.Path, finalFile)
+		if info, serr := os.Stat(fullPath); serr == nil {
 			sizeBytes = info.Size()
+		}
+		if kind == "video" {
+			ffPath, _ := tm.ResolveExecutable("ffmpeg")
+			fpPath := siblingFFprobe(ffPath)
+			actualW, actualH := probeVideoDims(ctx, fpPath, fullPath)
+			actualEff := actualH
+			if actualW > 0 && actualH > 0 && actualW < actualH {
+				actualEff = actualW
+			}
+			// If user chose a specific smaller resolution that wasn't available natively, resize with FFmpeg.
+			qKey := strings.ToLower(strings.TrimSpace(args.Quality))
+			targetH := allowedVideoQualities[qKey]
+			if ffPath != "" && targetH > 0 && actualEff > targetH+40 {
+				updateStagePhase(fw, job, "converting", "convert", 10)
+				tmpOut := fullPath + ".rcresize." + ext
+				scaleExpr := fmt.Sprintf("scale=-2:%d", targetH)
+				if actualW > 0 && actualH > 0 && actualW < actualH {
+					scaleExpr = fmt.Sprintf("scale=%d:-2", targetH)
+				}
+				ffArgs := []string{"-y", "-i", fullPath, "-vf", scaleExpr, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "copy", tmpOut}
+				if ext == "webm" {
+					ffArgs = []string{"-y", "-i", fullPath, "-vf", scaleExpr, "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-c:a", "copy", tmpOut}
+				}
+				rCmd := exec.CommandContext(ctx, ffPath, ffArgs...)
+				if rErr := rCmd.Run(); rErr == nil {
+					if err := os.Rename(tmpOut, fullPath); err == nil {
+						if info, serr := os.Stat(fullPath); serr == nil {
+							sizeBytes = info.Size()
+						}
+						actualEff = targetH
+					} else {
+						_ = os.Remove(tmpOut)
+					}
+				} else {
+					_ = os.Remove(tmpOut)
+				}
+			}
+			resolution = resLabelFromHeight(actualEff)
 		}
 	}
 	return map[string]any{
@@ -880,7 +1047,47 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 		"folder_id":    folder.ID,
 		"folder_label": folder.Label,
 		"size_bytes":   sizeBytes,
+		"resolution":   resolution,
 	}, nil
+}
+
+func siblingFFprobe(ffPath string) string {
+	if ffPath == "" {
+		return ""
+	}
+	dir := filepath.Dir(ffPath)
+	name := "ffprobe"
+	if strings.HasSuffix(strings.ToLower(ffPath), ".exe") {
+		name = "ffprobe.exe"
+	}
+	cand := filepath.Join(dir, name)
+	if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+		return cand
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	return ""
+}
+
+func probeVideoDims(ctx context.Context, fpPath, filePath string) (int, int) {
+	if fpPath == "" || filePath == "" {
+		return 0, 0
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(pCtx, fpPath, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=s=x:p=0", filePath)
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, 0
+	}
+	parts := strings.Split(strings.TrimSpace(string(out)), "x")
+	if len(parts) != 2 {
+		return 0, 0
+	}
+	w, _ := strconv.Atoi(strings.TrimSpace(parts[0]))
+	h, _ := strconv.Atoi(strings.TrimSpace(parts[1]))
+	return w, h
 }
 
 func fmtMMSSFloat(cur, total float64) string {
