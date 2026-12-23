@@ -278,7 +278,9 @@
     pos: "right", // left | right | popup
     panelSize: "compact", // compact | wide | half | custom
     panelWidth: 400,
+    panelHeight: 610, // 0 = auto/default (610px) or custom px or -1 = full height
     displayMode: "overlay", // overlay | sidebar | window
+    splitSafeSites: false,
     view: "main", // main | settings | history
     settingsPage: null, // null | updates | appearance | maintenance | help | about
     url: "",
@@ -479,18 +481,75 @@
     }
     return "400px";
   };
+  const isYouTubeHost = () => /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i.test(location.hostname || "");
   const applyPanelSize = () => {
     if (STANDALONE) return;
     const wStr = getPanelWidthCss();
     panel.style.width = wStr;
-    panel.classList.remove("split");
+    if (state.panelHeight === -1) {
+      panel.style.height = "calc(100vh - 28px)";
+    } else if (state.panelHeight > 0) {
+      const maxH = Math.max(420, window.innerHeight - 28);
+      panel.style.height = `${Math.max(420, Math.min(maxH, state.panelHeight))}px`;
+    } else {
+      panel.style.height = "610px";
+    }
+    const doSplit = Boolean(
+      state.open
+      && state.displayMode === "overlay"
+      && state.splitSafeSites
+      && !isYouTubeHost()
+      && (state.pos === "left" || state.pos === "right")
+    );
+    panel.classList.toggle("split", doSplit);
     const rootEl = document.documentElement;
-    rootEl.style.marginRight = "";
-    rootEl.style.marginLeft = "";
+    if (doSplit) {
+      const gap = `calc(${wStr} + 16px)`;
+      rootEl.style.marginRight = state.pos === "right" ? gap : "";
+      rootEl.style.marginLeft = state.pos === "left" ? gap : "";
+    } else {
+      rootEl.style.marginRight = "";
+      rootEl.style.marginLeft = "";
+    }
     rootEl.style.removeProperty("--rc-split-w");
     const oldSplit = document.getElementById("rc-saver-split-style");
     if (oldSplit) oldSplit.remove();
   };
+  const resizeBottom = el("div", {
+    class: "rc-resize-b",
+    title: "Drag down/up to resize height (double-click to toggle Full height)",
+  });
+  resizeBottom.addEventListener("dblclick", () => {
+    state.panelHeight = state.panelHeight === -1 ? 610 : -1;
+    applyPanelSize();
+    savePref({ rc_panel_height: state.panelHeight });
+    if (state.view === "settings" && state.settingsPage === "appearance") render();
+  });
+  resizeBottom.addEventListener("pointerdown", (e) => {
+    if (STANDALONE) return;
+    e.preventDefault();
+    e.stopPropagation();
+    resizeBottom.setPointerCapture(e.pointerId);
+    resizeBottom.classList.add("dragging");
+    const onMove = (ev) => {
+      const top = panel.getBoundingClientRect().top;
+      const maxH = Math.max(420, window.innerHeight - top - 8);
+      const h = Math.round(Math.max(420, Math.min(maxH, ev.clientY - top)));
+      state.panelHeight = h;
+      panel.style.height = `${h}px`;
+    };
+    const onUp = () => {
+      resizeBottom.classList.remove("dragging");
+      resizeBottom.removeEventListener("pointermove", onMove);
+      resizeBottom.removeEventListener("pointerup", onUp);
+      resizeBottom.removeEventListener("pointercancel", onUp);
+      savePref({ rc_panel_height: state.panelHeight });
+      if (state.view === "settings" && state.settingsPage === "appearance") render();
+    };
+    resizeBottom.addEventListener("pointermove", onMove);
+    resizeBottom.addEventListener("pointerup", onUp);
+    resizeBottom.addEventListener("pointercancel", onUp);
+  });
   const resizeEdge = el("div", {
     class: "rc-resize-edge",
     title: "Drag to resize (double-click to toggle Half / Compact)",
@@ -6080,6 +6139,34 @@
             },
           }, label))),
           el("p", { class: "help", text: "Choose Compact (400px), Wide (560px), or Half screen. You can also drag the inner edge of the panel." }),
+          el("p", { class: "sh", style: "margin-top:14px", text: "Panel height" }),
+          el("div", { class: "seg", role: "group", "aria-label": "Panel height" }, [
+            [610, "Default"], [-1, "Full height"],
+          ].map(([h, label]) => el("button", {
+            class: (h === -1 ? state.panelHeight === -1 : state.panelHeight !== -1) ? "on" : "",
+            "aria-pressed": (h === -1 ? state.panelHeight === -1 : state.panelHeight !== -1) ? "true" : "false",
+            onclick: () => {
+              state.panelHeight = h;
+              applyPanelSize();
+              savePref({ rc_panel_height: h });
+              render();
+            },
+          }, label))),
+          el("p", { class: "help", text: "You can also drag the bottom edge of the panel up/down (double-click to toggle Full height)." }),
+          el("div", { class: "card", style: "margin-top:8px" }, [
+            el("label", { class: "sw-row" }, [
+              el("input", {
+                type: "checkbox",
+                checked: state.splitSafeSites,
+                onchange: (e) => {
+                  state.splitSafeSites = e.target.checked;
+                  applyPanelSize();
+                  savePref({ rc_split_safe: state.splitSafeSites });
+                },
+              }),
+              "Split on compatible sites (auto-skips YouTube)",
+            ]),
+          ]),
         ]) : null,
         el("div", { style: "margin-top:18px" }, [
           el("p", { class: "sh", text: "Notifications" }),
@@ -6260,6 +6347,7 @@
     panel.className = IS_SIDEBAR ? "standalone sidebar" : (STANDALONE ? "standalone" : state.pos);
     applyPanelSize();
     panel.appendChild(resizeEdge);
+    panel.appendChild(resizeBottom);
     panel.hidden = !state.open;
     backdrop.classList.toggle("show", !STANDALONE && state.open && state.pos === "popup");
 
@@ -6390,12 +6478,14 @@
 
   // Load saved preferences & boot
   (async () => {
-    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_panel_size", "rc_panel_width", "rc_display_mode", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
+    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_panel_size", "rc_panel_width", "rc_panel_height", "rc_display_mode", "rc_split_safe", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
     if (prefs.ok && prefs.data) {
       applyTheme(prefs.data.rc_theme || "");
       if (prefs.data.rc_pos) state.pos = prefs.data.rc_pos;
       if (prefs.data.rc_panel_size) state.panelSize = prefs.data.rc_panel_size;
       if (typeof prefs.data.rc_panel_width === "number" && prefs.data.rc_panel_width >= 380) state.panelWidth = prefs.data.rc_panel_width;
+      if (typeof prefs.data.rc_panel_height === "number") state.panelHeight = prefs.data.rc_panel_height;
+      if (typeof prefs.data.rc_split_safe === "boolean") state.splitSafeSites = prefs.data.rc_split_safe;
       if (prefs.data.rc_display_mode === "overlay" || prefs.data.rc_display_mode === "sidebar" || prefs.data.rc_display_mode === "window") {
         state.displayMode = prefs.data.rc_display_mode;
       }

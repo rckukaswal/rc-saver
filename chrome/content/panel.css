@@ -220,6 +220,33 @@
 .rc-resize-edge.dragging::after {
   background: var(--bd2);
 }
+.rc-resize-b {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 7px;
+  cursor: ns-resize;
+  z-index: 20;
+  touch-action: none;
+}
+#panel.standalone .rc-resize-b { display: none; }
+.rc-resize-b::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 3px;
+  border-radius: 99px;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  transition: background 0.15s ease;
+}
+.rc-resize-b:hover::after,
+.rc-resize-b.dragging::after {
+  background: var(--bd2);
+}
 
 @keyframes rcIn {
   from { opacity: 0; transform: translateY(-6px); }
