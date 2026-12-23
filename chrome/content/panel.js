@@ -1541,30 +1541,67 @@
     updateQueueHeaderBadge();
   }
 
+  function jobBadgeMeta(job) {
+    if (job.status === "failed") return ["fail", "Failed"];
+    if (job.status === "paused") return ["paused", "Paused"];
+    if (job.status === "queued") return ["prep", "Pending"];
+    if (job.phase === "convert" || job.stage === "converting" || job.stage === "merging") return ["cv", "Converting"];
+    if (job.stage === "preparing" || (!job.speedBps && (job.percent || 0) <= 0)) return ["prep", "Preparing"];
+    const m = String(job.statusText || "").match(/\b(\d+\/\d+)\b/);
+    return ["run", m ? `Downloading ${m[1]}` : "Downloading"];
+  }
+
+  function jobSizeText(job) {
+    if (job.downloadedBytes > 0 && job.totalBytes > 0) {
+      return `${humanSize(job.downloadedBytes)} / ${humanSize(job.totalBytes)}`;
+    }
+    if (job.sizeText) return job.sizeText;
+    if (job.totalBytes > 0) return humanSize(job.totalBytes);
+    if (job.downloadedBytes > 0) return humanSize(job.downloadedBytes);
+    if (job.sizeBytes > 0) return humanSize(job.sizeBytes);
+    return "—";
+  }
+
   function updateQueueJobDOM(job) {
     const barWrap = shadow.getElementById(`jq-barwrap-${job.id}`);
     const bar = shadow.getElementById(`jq-bar-${job.id}`);
     const chip = shadow.getElementById(`jq-chip-${job.id}`);
     const meta = shadow.getElementById(`jq-meta-${job.id}`);
     const pauseBtn = shadow.getElementById(`jq-pbtn-${job.id}`);
+    const spdEl = shadow.getElementById(`jq-spd-${job.id}`);
+    const szEl = shadow.getElementById(`jq-sz-${job.id}`);
     const modeCls = job.status === "paused" ? "pz" : (job.phase === "convert" ? "cv" : "dl");
+    const [bCls, bTxt] = jobBadgeMeta(job);
+    const pct = Math.max(0, Math.min(100, job.percent || 0));
     if (barWrap) barWrap.className = `pbar ${modeCls}`;
-    if (bar) bar.style.width = `${Math.max(0, Math.min(100, job.percent || 0))}%`;
+    if (bar) bar.style.width = `${pct}%`;
     if (chip) {
-      chip.className = `q-chip ${modeCls}`;
-      chip.textContent = job.status === "paused" ? "Paused" : (job.phase === "convert" ? "Converting" : "Downloading");
+      chip.className = chip.classList.contains("t-badge") ? `t-badge ${bCls}` : `q-chip ${modeCls}`;
+      chip.textContent = bTxt;
+    }
+    if (spdEl) {
+      spdEl.textContent = (job.status === "running" && job.phase !== "convert" && job.speedBps > 0) ? humanSpeed(job.speedBps) : "—";
+    }
+    if (szEl) {
+      szEl.textContent = jobSizeText(job);
     }
     if (pauseBtn) {
       const isCv = job.status === "running" && job.phase === "convert";
       pauseBtn.disabled = isCv;
       pauseBtn.title = isCv ? "Converting — cannot pause" : (job.status === "paused" ? "Resume" : "Pause");
-      pauseBtn.className = `q-cbtn${job.status === "paused" ? " resume" : ""}`;
+      if (!pauseBtn.classList.contains("t-act-btn")) {
+        pauseBtn.className = `q-cbtn${job.status === "paused" ? " resume" : ""}`;
+      }
       const u = pauseBtn.querySelector("use");
       if (u) u.setAttribute("href", job.status === "paused" ? "#i-play" : "#i-pause");
     }
     if (meta) {
-      meta.textContent = job.statusText || "";
-      meta.className = `q-meta ${job.status === "failed" || job.status === "cancelled" ? "err" : (job.status === "done" ? "ok" : "")}`;
+      if (meta.classList.contains("t-sub")) {
+        meta.textContent = job.status === "failed" ? String(job.error || "Failed") : (job.eta && job.status === "running" ? `${job.eta} left` : "");
+      } else {
+        meta.textContent = job.statusText || "";
+        meta.className = `q-meta ${job.status === "failed" || job.status === "cancelled" ? "err" : (job.status === "done" ? "ok" : "")}`;
+      }
     }
     updateQueueSummaryDOM();
   }
@@ -5903,47 +5940,50 @@
     if (panel.classList.contains("rc-desktop")) {
       const tbody = el("tbody");
       const tblJobs = [...activeJobs, ...waitJobs, ...failJobs];
+      const showCb = visDone.length > 0;
       tblJobs.forEach((j) => {
         const isPz = j.status === "paused";
         const isWait = j.status === "queued";
         const isFail = j.status === "failed";
         const isCv = j.status === "running" && j.phase === "convert";
-        const badgeCls = isFail ? "fail" : (isPz || isWait ? "paused" : "run");
-        const badgeTxt = isFail ? "Failed" : (isPz ? "Paused" : (isWait ? "Pending" : (isCv ? "Converting" : "Downloading")));
-        const pct = Math.max(0, Math.min(100, Math.round(j.progressPct || j.percent || 0)));
+        const [badgeCls, badgeTxt] = jobBadgeMeta(j);
+        const pct = Math.max(0, Math.min(100, Math.round(j.percent || 0)));
         const spdTxt = (j.status === "running" && !isCv && j.speedBps > 0) ? humanSpeed(j.speedBps) : "—";
-        const szTxt = j.totalBytes > 0 ? `${humanBytes(j.downloadedBytes || 0)} / ${humanBytes(j.totalBytes)}` : (j.downloadedBytes > 0 ? humanBytes(j.downloadedBytes) : "—");
-        const subTxt = isFail ? String(j.error || "Failed") : `${pct}%${j.eta && !isPz && !isWait ? ` · ${j.eta} left` : ""}`;
-        tbody.appendChild(el("tr", {}, [
-          el("td", {}, el("input", { type: "checkbox", disabled: true })),
+        const szTxt = jobSizeText(j);
+        const subTxt = isFail ? String(j.error || "Failed") : (j.eta && j.status === "running" ? `${j.eta} left` : "");
+        const rowCells = [
           el("td", {}, el("div", { class: "t-name", text: j.title || "Video", title: j.title || "" })),
-          el("td", {}, el("span", { class: `t-badge ${badgeCls}`, text: badgeTxt })),
+          el("td", {}, el("span", { id: `jq-chip-${j.id}`, class: `t-badge ${badgeCls}`, text: badgeTxt })),
           el("td", {}, [
-            el("div", { class: "t-bar" }, el("i", { style: `width:${pct}%` })),
-            el("div", { class: "t-sub", text: subTxt }),
+            el("div", { class: "t-bar" }, el("i", { id: `jq-bar-${j.id}`, style: `width:${pct}%` })),
+            el("div", { id: `jq-meta-${j.id}`, class: "t-sub", text: subTxt }),
           ]),
-          el("td", { text: spdTxt }),
-          el("td", { text: szTxt }),
+          el("td", { id: `jq-spd-${j.id}`, text: spdTxt }),
+          el("td", { id: `jq-sz-${j.id}`, text: szTxt }),
           el("td", { class: "t-act" }, isFail ? [
-            el("button", { title: "Retry", "aria-label": "Retry", onclick: () => retryJob(j.id) }, svgEl("i-ref", "i s")),
-            el("button", { title: "Remove", "aria-label": "Remove", onclick: () => { state.jobs = state.jobs.filter((x) => x.id !== j.id); renderQueueBody(); updateQueueSummaryDOM(); } }, svgEl("i-cx", "i s")),
+            el("button", { class: "t-act-btn", title: "Retry", "aria-label": "Retry", onclick: () => retryJob(j.id) }, svgEl("i-ref", "i s")),
+            el("button", { class: "t-act-btn", title: "Remove", "aria-label": "Remove", onclick: () => { state.jobs = state.jobs.filter((x) => x.id !== j.id); renderQueueBody(); updateQueueSummaryDOM(); } }, svgEl("i-cx", "i s")),
           ] : isWait ? [
-            el("button", { title: "Move to top", "aria-label": "Move to top", onclick: () => moveJobTop(j.id) }, svgEl("i-up2", "i s")),
-            el("button", { title: "Cancel", "aria-label": "Cancel", onclick: () => cancelJob(j.id) }, svgEl("i-cx", "i s")),
+            el("button", { class: "t-act-btn", title: "Move to top", "aria-label": "Move to top", onclick: () => moveJobTop(j.id) }, svgEl("i-up2", "i s")),
+            el("button", { class: "t-act-btn", title: "Cancel", "aria-label": "Cancel", onclick: () => cancelJob(j.id) }, svgEl("i-cx", "i s")),
           ] : [
             el("button", {
+              id: `jq-pbtn-${j.id}`,
+              class: "t-act-btn",
               title: isPz ? "Resume" : "Pause",
               "aria-label": isPz ? "Resume" : "Pause",
               disabled: isCv,
               onclick: () => (isPz ? resumeJob(j.id) : pauseJob(j.id)),
             }, svgEl(isPz ? "i-play" : "i-pause", "i s")),
-            el("button", { title: "Cancel", "aria-label": "Cancel", onclick: () => cancelJob(j.id) }, svgEl("i-cx", "i s")),
+            el("button", { class: "t-act-btn", title: "Cancel", "aria-label": "Cancel", onclick: () => cancelJob(j.id) }, svgEl("i-cx", "i s")),
           ]),
-        ]));
+        ];
+        if (showCb) rowCells.unshift(el("td", {}, el("input", { type: "checkbox", disabled: true })));
+        tbody.appendChild(el("tr", {}, rowCells));
       });
       visDone.forEach((it) => {
         const isSel = state.selectedIds.has(it.id);
-        const szTxt = it.size_bytes > 0 ? humanBytes(it.size_bytes) : "—";
+        const szTxt = it.size_bytes > 0 ? humanSize(it.size_bytes) : "—";
         const infoTxt = [it.quality || String(it.format || "").toUpperCase(), it.date || ""].filter(Boolean).join(" · ");
         tbody.appendChild(el("tr", {}, [
           el("td", {}, el("input", {
@@ -5960,36 +6000,37 @@
           el("td", { text: "—" }),
           el("td", { text: szTxt }),
           el("td", { class: "t-act" }, [
-            el("button", { title: "Open folder", "aria-label": "Open folder", onclick: () => helperCmd("show_file", { folder_id: it.folder_id || state.defaultFolderId, file: it.file || "" }) }, svgEl("i-folder", "i s")),
-            it.url ? el("button", { title: "Copy link", "aria-label": "Copy link", onclick: () => navigator.clipboard.writeText(it.url).then(() => showToast("Link copied", "ok")).catch(() => {}) }, svgEl("i-link", "i s")) : null,
-            el("button", { title: "Remove from list", "aria-label": "Remove from list", onclick: () => dropHistoryItems([it.id]) }, svgEl("i-trash", "i s")),
+            el("button", { class: "t-act-btn", title: "Open folder", "aria-label": "Open folder", onclick: () => helperCmd("show_file", { folder_id: it.folder_id || state.defaultFolderId, file: it.file || "" }) }, svgEl("i-folder", "i s")),
+            it.url ? el("button", { class: "t-act-btn", title: "Copy link", "aria-label": "Copy link", onclick: () => navigator.clipboard.writeText(it.url).then(() => showToast("Link copied", "ok")).catch(() => {}) }, svgEl("i-link", "i s")) : null,
+            el("button", { class: "t-act-btn", title: "Remove from list", "aria-label": "Remove from list", onclick: () => dropHistoryItems([it.id]) }, svgEl("i-trash", "i s")),
           ]),
         ]));
       });
       if (!tblJobs.length && !visDone.length) {
-        tbody.appendChild(el("tr", {}, el("td", { class: "t-empty", colSpan: "7", text: filterActive || q ? "No downloads match your filter." : "No active downloads. Completed files are in History." })));
+        tbody.appendChild(el("tr", {}, el("td", { class: "t-empty", colSpan: showCb ? "7" : "6", text: filterActive || q ? "No downloads match your filter." : "No active downloads. Completed files are in History." })));
       }
-      const allCheck = el("input", {
-        type: "checkbox",
-        "aria-label": "Select all",
-        checked: visDone.length > 0 && visDone.every((x) => state.selectedIds.has(x.id)),
-        disabled: !visDone.length,
-        onchange: (e) => {
-          visDone.forEach((x) => { if (e.target.checked) state.selectedIds.add(x.id); else state.selectedIds.delete(x.id); });
-          renderQueueBody();
-        },
-      });
+      const headCells = [
+        el("th", { text: "Name" }),
+        el("th", { text: "Status" }),
+        el("th", { text: "Progress" }),
+        el("th", { text: "Speed" }),
+        el("th", { text: "Size" }),
+        el("th", { style: "text-align:right", text: "Actions" }),
+      ];
+      if (showCb) {
+        headCells.unshift(el("th", {}, el("input", {
+          type: "checkbox",
+          "aria-label": "Select all",
+          checked: visDone.length > 0 && visDone.every((x) => state.selectedIds.has(x.id)),
+          onchange: (e) => {
+            visDone.forEach((x) => { if (e.target.checked) state.selectedIds.add(x.id); else state.selectedIds.delete(x.id); });
+            renderQueueBody();
+          },
+        })));
+      }
       listWrap.appendChild(el("div", { class: "rc-dl-twrap" }, [
         el("table", { class: "rc-dl-tbl" }, [
-          el("thead", {}, el("tr", {}, [
-            el("th", {}, allCheck),
-            el("th", { text: "Name" }),
-            el("th", { text: "Status" }),
-            el("th", { text: "Progress" }),
-            el("th", { text: "Speed" }),
-            el("th", { text: "Size" }),
-            el("th", { style: "text-align:right", text: "Actions" }),
-          ])),
+          el("thead", {}, el("tr", {}, headCells)),
           tbody,
         ]),
       ]));
@@ -6692,6 +6733,17 @@
           job.speedBps = info.speedBps;
           job.stage = d.stage || job.stage;
           job.statusText = info.text;
+          if (Number(d.downloaded_bytes) > 0) job.downloadedBytes = Number(d.downloaded_bytes);
+          if (Number(d.total_bytes) > 0) job.totalBytes = Number(d.total_bytes);
+          if (d.eta) job.eta = String(d.eta);
+          if (!job.downloadedBytes && info.text) {
+            const szM = info.text.match(/([\d.]+\s*[KMGTP]?B\s*\/\s*[\d.]+\s*[KMGTP]?B)/i);
+            if (szM) job.sizeText = szM[1];
+          }
+          if (!job.eta && info.text) {
+            const etaM = info.text.match(/ETA\s*([\d:]+)/i);
+            if (etaM) job.eta = etaM[1];
+          }
           updateQueueJobDOM(job);
           // Split convert: as soon as a job enters convert phase, free a download slot!
           if (state.splitConvert && prevPhase !== "convert" && job.phase === "convert") {

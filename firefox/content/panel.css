@@ -674,6 +674,14 @@
   background: rgba(217, 119, 6, 0.15);
   color: #b45309;
 }
+.rc-dl-tbl .t-badge.prep {
+  background: rgba(100, 116, 139, 0.14);
+  color: var(--tx2);
+}
+.rc-dl-tbl .t-badge.cv {
+  background: rgba(124, 58, 237, 0.14);
+  color: #6d28d9;
+}
 .rc-dl-tbl .t-badge.fail {
   background: var(--bad);
   color: var(--badtx);
