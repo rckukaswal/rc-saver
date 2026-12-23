@@ -1097,15 +1097,16 @@ func runMergeClips(ctx context.Context, ffPath string, folder FolderEntry, inPat
 
 // ConvertFileArgs describes an offline trim/convert operation on an already-saved file inside a registered folder.
 type ConvertFileArgs struct {
-	FolderID string     `json:"folder_id"`
-	File     string     `json:"file,omitempty"`
-	FileID   string     `json:"file_id,omitempty"`
-	Mode     string     `json:"mode"` // "va" (video+audio) | "a" (audio only) | "v" (video no audio)
-	Format   string     `json:"format"`
-	Quality  string     `json:"quality,omitempty"`
-	Trim     *TrimSpec  `json:"trim,omitempty"`
-	Clips    []TrimSpec `json:"clips,omitempty"`
-	Merge    bool       `json:"merge,omitempty"`
+	FolderID  string         `json:"folder_id"`
+	File      string         `json:"file,omitempty"`
+	FileID    string         `json:"file_id,omitempty"`
+	Mode      string         `json:"mode"` // "va" (video+audio) | "a" (audio only) | "v" (video no audio)
+	Format    string         `json:"format"`
+	Quality   string         `json:"quality,omitempty"`
+	Trim      *TrimSpec      `json:"trim,omitempty"`
+	Clips     []TrimSpec     `json:"clips,omitempty"`
+	Merge     bool           `json:"merge,omitempty"`
+	EditParts []EditPartSpec `json:"edit_parts,omitempty"`
 }
 
 func RunConvertFile(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *FrameWriter, job *ActiveJob, args ConvertFileArgs) (map[string]any, error) {
@@ -1148,6 +1149,9 @@ func RunConvertFile(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *
 		}
 	}
 	base := strings.TrimSuffix(filepath.Base(inPath), filepath.Ext(inPath))
+	if len(args.EditParts) > 0 {
+		return runEditFullVideo(ctx, cfg, tm, ffPath, folder, inPath, base, ext, mode, args.Quality, args.EditParts, fw, job)
+	}
 	if args.Merge && len(args.Clips) >= 2 {
 		if len(args.Clips) > 50 {
 			return nil, fmt.Errorf("%s: too many clips to merge (max 50)", ErrBadArgs)

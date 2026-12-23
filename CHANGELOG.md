@@ -2,6 +2,17 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.3.0] - 2026-12-23
+
+### Added
+- **Inline Converter mode dropdown (`Cut Clips` / `Edit Full Video`):** placed right before `Video` inside the Converter editor bar so `Video | Audio` tabs stay completely hidden in `Cut Clips` mode (zero extra height or clutter).
+- **`Edit Full Video` offline FFmpeg engine (`helper/edit_video.go`):** mark non-overlapping parts on the timeline with color-coded bars (`green` = music, `blue` = inserted video/image, `amber` = removed part) and export a single edited video offline via opaque `file_id` references (original stays safe).
+- **`Video` tab:** **`Remove part`** (clearer name for Cut out), **`Speed` (`0.5× / 1× / 1.5× / 2×`)**, and **`+ Insert clip / image`** with **`Trim & place`** popup (`Before part` / `Replace part` / `After part`, `Start / End` or `Duration` for images, `Volume`, `Speed`; resolution & FPS auto-matched via `ffprobe`).
+- **`Audio` tab:** `Original` volume slider + mute toggle, **`+ Choose music` / `+ Add more music`** tracks, track `⋮` menu (`Trim & fade`, `Rename`, `Delete`), and **`Trim & fade`** popup (`Need XX.X s` lock, waveform preview, `Volume`, `Fade in`, `Fade out`, `Enter at`, `Speed`, `Repeat if song is shorter`, `Reset`, `Done`).
+
+### Security
+- Added `ValidateEditParts` (`helper/edit_video_test.go`) enforcing non-overlapping bounds, strict `file_id` format checks, bounded volumes (`0–150%`), speeds (`0.5–2.0×`), fades (`0–10s`), and auto-cleaned temp dirs (`rc-saver-edit-*`). Zero open network ports.
+
 ## [1.2.1] - 2026-12-22
 
 ### Changed

@@ -5,7 +5,7 @@
   window.__RC_SAVER_LOADED__ = true;
 
   const EXTENSION_ID = "fgkbeanmhpnanjkapbnoglddchghbngf";
-  const APP_VERSION = "1.2.1";
+  const APP_VERSION = "1.3.0";
   const STANDALONE = Boolean(window.__RC_SAVER_STANDALONE__);
   const canUseFSA = STANDALONE && typeof window.showDirectoryPicker === "function";
   const FSA_DB_NAME = "rc-saver-fsa";
@@ -443,6 +443,8 @@
     <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
     <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/></symbol>
     <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-mark-in" viewBox="0 0 24 24"><path d="M9 4H5v16h4M12 12h8M16 8l4 4-4 4"/></symbol>
     <symbol id="i-mark-out" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M12 12H4M8 8l-4 4 4 4"/></symbol>
   </defs></svg>`;
@@ -3939,7 +3941,8 @@
     const cHe = el("div", { class: "c-h", role: "slider", tabindex: "0", hidden: !trimOn, "aria-label": "Trim end", style: "left:100%" }, [cHet]);
     bindConvHandle(cHs, "s");
     bindConvHandle(cHe, "e");
-    const cSw = el("div", { id: "rc-conv-sw" }, [cTrackBg, cPl, cSel, cPh, cHs, cHe]);
+    const cMarks = el("div", { class: "rc-conv-marks" });
+    const cSw = el("div", { id: "rc-conv-sw" }, [cTrackBg, cMarks, cPl, cSel, cPh, cHs, cHe]);
     cSw.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0 || ev.target.closest(".c-h")) return;
       ev.preventDefault();
@@ -3996,6 +3999,448 @@
 
     const convClips = [];
     let mergeClips = false;
+    let convEditMode = "cut"; // "cut" | "edit"
+    let convEdTab = "video"; // "video" | "audio"
+    let selectedPartIdx = -1;
+    let convUid = 0;
+
+    const makeDefaultPart = (s, e) => ({
+      id: ++convUid,
+      start: Number(s.toFixed(3)),
+      end: Number(e.toFixed(3)),
+      accurate: true,
+      remove: false,
+      speed: 1,
+      original_volume: 100,
+      original_last: 100,
+      audio_tracks: [],
+      inserts: [],
+    });
+
+    const isImgName = (name) => /\.(png|jpe?g|webp|bmp|gif)$/i.test(String(name || ""));
+    const partColor = (p) => {
+      if (p.remove) return "#d97706";
+      if (p.inserts && p.inserts.length) return "#2563eb";
+      if (p.audio_tracks && p.audio_tracks.length) return "#16a34a";
+      if (typeof p.original_volume === "number" && p.original_volume < 100) return "#b7791f";
+      if (p.speed && Math.abs(p.speed - 1) > 0.01) return "#7c3aed";
+      return "";
+    };
+    const isPartEdited = (p) => Boolean(p && (p.remove || (p.speed && Math.abs(p.speed - 1) > 0.01) || (typeof p.original_volume === "number" && p.original_volume !== 100) || (p.audio_tracks && p.audio_tracks.length) || (p.inserts && p.inserts.length)));
+
+    const renderMarks = () => {
+      cMarks.innerHTML = "";
+      if (convEditMode !== "edit") return;
+      const effD = (isFinite(vid.duration) && vid.duration > 0) ? vid.duration : Math.max(parseMsTime(toInp.value) || 0, 60);
+      convClips.forEach((p, idx) => {
+        const bg = partColor(p);
+        if (!bg) return;
+        const left = Math.max(0, Math.min(100, (p.start / effD) * 100));
+        const width = Math.max(1.5, Math.min(100 - left, ((p.end - p.start) / effD) * 100));
+        cMarks.appendChild(el("span", {
+          class: "rc-conv-mark",
+          style: `left:${left}%;width:${width}%;background:${bg}`,
+          text: String(idx + 1),
+        }));
+      });
+    };
+
+    const openAudioTrimPopup = (part, tr) => {
+      const partLen = Math.max(0.5, part.end - part.start);
+      const draft = {
+        volume: typeof tr.volume === "number" ? tr.volume : 100,
+        from: tr.from || 0,
+        to: tr.to || 0,
+        offset: tr.offset || 0,
+        fade_in: tr.fade_in != null ? tr.fade_in : 1,
+        fade_out: tr.fade_out != null ? tr.fade_out : 2,
+        speed: tr.speed || 1,
+        loop: tr.loop !== false,
+        lock: Boolean(tr.lock),
+      };
+      const volInp = el("input", { type: "range", min: "0", max: "150", step: "1", value: String(draft.volume) });
+      const volOut = el("output", { text: `${Math.round(draft.volume)}%` });
+      const fiInp = el("input", { type: "range", min: "0", max: String(Math.min(5, partLen)), step: "0.1", value: String(draft.fade_in) });
+      const fiOut = el("output", { text: `${Number(draft.fade_in).toFixed(1)} s` });
+      const foInp = el("input", { type: "range", min: "0", max: String(Math.min(5, partLen)), step: "0.1", value: String(draft.fade_out) });
+      const foOut = el("output", { text: `${Number(draft.fade_out).toFixed(1)} s` });
+      const offInp = el("input", { type: "range", min: "0", max: String(Math.max(0, partLen - 0.5).toFixed(1)), step: "0.1", value: String(draft.offset) });
+      const offOut = el("output", { text: `${Number(draft.offset).toFixed(1)} s` });
+      const loopCb = el("input", { type: "checkbox", checked: draft.loop, onchange: (e) => { draft.loop = e.target.checked; } });
+      const lockCb = el("input", { type: "checkbox", checked: draft.lock, onchange: (e) => { draft.lock = e.target.checked; syncEd(); } });
+      const fromT = el("input", { type: "text", value: fmtMs(draft.from), "aria-label": "Track start", style: "width:76px;font-size:11px;padding:2px 5px" });
+      const toT = el("input", { type: "text", value: draft.to > 0 ? fmtMs(draft.to) : "", placeholder: "Full", "aria-label": "Track end", style: "width:76px;font-size:11px;padding:2px 5px" });
+      const needB = el("b", { text: `${partLen.toFixed(1)} s` });
+      const clipB = el("b", { text: draft.to > draft.from ? `${((draft.to - draft.from) / draft.speed).toFixed(1)} s` : "Full" });
+      const wfBars = el("div", { class: "rc-wf-bars" });
+      for (let i = 0; i < 48; i++) {
+        const h = 16 + Math.round(70 * Math.abs(Math.sin(i * 0.31) * Math.cos(i * 0.11) + 0.18 * Math.sin(i * 0.85)));
+        wfBars.appendChild(el("i", { class: i >= 4 && i <= 43 ? "on" : "", style: `height:${Math.min(95, h)}%` }));
+      }
+      const spBtns = [0.5, 1, 1.5, 2].map((sp) => el("button", {
+        class: `rc-sp-btn${Math.abs(draft.speed - sp) < 0.01 ? " on" : ""}`,
+        onclick: () => {
+          draft.speed = sp;
+          spBtns.forEach((b, bi) => b.classList.toggle("on", [0.5, 1, 1.5, 2][bi] === sp));
+          syncEd();
+        },
+      }, `${sp}×`));
+      const syncEd = () => {
+        volOut.textContent = `${Math.round(draft.volume)}%`;
+        fiOut.textContent = `${Number(draft.fade_in).toFixed(1)} s`;
+        foOut.textContent = `${Number(draft.fade_out).toFixed(1)} s`;
+        offOut.textContent = `${Number(draft.offset).toFixed(1)} s`;
+        needB.textContent = `${Math.max(0.5, partLen - draft.offset).toFixed(1)} s`;
+        const effTo = draft.to > draft.from ? draft.to : 0;
+        clipB.textContent = effTo > 0 ? `${((effTo - draft.from) / draft.speed).toFixed(1)} s` : "Full";
+      };
+      volInp.oninput = () => { draft.volume = Number(volInp.value); syncEd(); };
+      fiInp.oninput = () => { draft.fade_in = Number(fiInp.value); syncEd(); };
+      foInp.oninput = () => { draft.fade_out = Number(foInp.value); syncEd(); };
+      offInp.oninput = () => { draft.offset = Number(offInp.value); syncEd(); };
+      fromT.onchange = () => { const p = parseMsTime(fromT.value); if (!isNaN(p)) draft.from = Math.max(0, p); syncEd(); };
+      toT.onchange = () => { const p = parseMsTime(toT.value); draft.to = (!isNaN(p) && p > draft.from) ? p : 0; syncEd(); };
+
+      openSheet(el("b", { class: "rc-sheet-ttl" }, [svgEl("i-music", "i s"), tr.name || "Audio track"]), [
+        el("div", { class: "rc-ed-meta" }, [
+          el("label", { title: "Lock song slice length to part duration" }, [lockCb, "Need ", needB]),
+          el("span", {}, ["Clip ", clipB]),
+        ]),
+        el("div", { class: "rc-wf-wrap" }, [
+          el("span", { class: "rc-wf-tg", style: "left:14%", text: fmtMMSS(draft.from) }),
+          el("span", { class: "rc-wf-tg", style: "left:86%", text: draft.to > 0 ? fmtMMSS(draft.to) : "End" }),
+          el("div", { class: "rc-wf-sel", style: "left:8%;right:8%" }),
+          wfBars,
+          el("div", { class: "rc-wf-h", style: "left:8%" }),
+          el("div", { class: "rc-wf-h", style: "left:92%" }),
+        ]),
+        el("div", { class: "row", style: "justify-content:space-between;font-size:11px;color:var(--tx2)" }, [
+          el("span", {}, ["Start ", fromT]),
+          el("span", {}, ["End ", toT]),
+        ]),
+        el("div", { class: "rc-sl-row" }, [el("span", { text: "Volume" }), volInp, volOut]),
+        el("div", { class: "rc-sl-row" }, [el("span", { text: "Fade in" }), fiInp, fiOut]),
+        el("div", { class: "rc-sl-row" }, [el("span", { text: "Fade out" }), foInp, foOut]),
+        el("div", { class: "rc-sl-row" }, [el("span", { text: "Enter at" }), offInp, offOut]),
+        el("div", { class: "rc-sl-row" }, [el("span", { text: "Speed" }), el("div", { class: "rc-seg-sm" }, spBtns), el("output", { text: "" })]),
+        el("label", { style: "display:inline-flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer" }, [loopCb, "Repeat if song is shorter"]),
+      ], [
+        el("button", {
+          onclick: () => {
+            Object.assign(draft, { volume: 100, from: 0, to: 0, offset: 0, fade_in: 1, fade_out: 2, speed: 1, loop: true, lock: false });
+            volInp.value = "100"; fiInp.value = "1"; foInp.value = "2"; offInp.value = "0";
+            fromT.value = "0:00.000"; toT.value = ""; loopCb.checked = true; lockCb.checked = false;
+            spBtns.forEach((b, bi) => b.classList.toggle("on", [0.5, 1, 1.5, 2][bi] === 1));
+            syncEd();
+          },
+        }, "Reset"),
+        el("button", {
+          class: "pri",
+          onclick: () => {
+            Object.assign(tr, draft);
+            closeOverlays();
+            renderEditorCard();
+            renderMarks();
+          },
+        }, "Done"),
+      ]);
+    };
+
+    const openVideoInsertPopup = (part, ins) => {
+      const draft = {
+        place: ins.place || "after",
+        volume: typeof ins.volume === "number" ? ins.volume : 100,
+        speed: ins.speed || 1,
+        from: ins.from || 0,
+        to: ins.to || 0,
+        duration: ins.duration || 3,
+      };
+      const placeVals = [["before", "Before part"], ["replace", "Replace part"], ["after", "After part"]];
+      const placeBtns = placeVals.map(([val, lbl]) => el("button", {
+        class: `rc-seg-btn${draft.place === val ? " on" : ""}`,
+        onclick: () => {
+          draft.place = val;
+          placeBtns.forEach((b, bi) => b.classList.toggle("on", placeVals[bi][0] === val));
+        },
+      }, lbl));
+      const volInp = el("input", { type: "range", min: "0", max: "150", step: "1", value: String(draft.volume) });
+      const volOut = el("output", { text: `${Math.round(draft.volume)}%` });
+      volInp.oninput = () => { draft.volume = Number(volInp.value); volOut.textContent = `${Math.round(draft.volume)}%`; };
+      const durInp = el("input", { type: "range", min: "1", max: "30", step: "0.5", value: String(draft.duration) });
+      const durOut = el("output", { text: `${Number(draft.duration).toFixed(1)} s` });
+      durInp.oninput = () => { draft.duration = Number(durInp.value); durOut.textContent = `${Number(draft.duration).toFixed(1)} s`; };
+      const fromT = el("input", { type: "text", value: fmtMs(draft.from), "aria-label": "Clip start", style: "width:76px;font-size:11px;padding:2px 5px" });
+      const toT = el("input", { type: "text", value: draft.to > 0 ? fmtMs(draft.to) : "", placeholder: "Full", "aria-label": "Clip end", style: "width:76px;font-size:11px;padding:2px 5px" });
+      fromT.onchange = () => { const p = parseMsTime(fromT.value); if (!isNaN(p)) draft.from = Math.max(0, p); };
+      toT.onchange = () => { const p = parseMsTime(toT.value); draft.to = (!isNaN(p) && p > draft.from) ? p : 0; };
+      const spBtns = [0.5, 1, 1.5, 2].map((sp) => el("button", {
+        class: `rc-sp-btn${Math.abs(draft.speed - sp) < 0.01 ? " on" : ""}`,
+        onclick: () => {
+          draft.speed = sp;
+          spBtns.forEach((b, bi) => b.classList.toggle("on", [0.5, 1, 1.5, 2][bi] === sp));
+        },
+      }, `${sp}×`));
+
+      const bodyItems = [
+        el("div", { class: "rc-note-orig", text: ins.is_image ? `Image: ${ins.name}` : `Video: ${ins.name}` }),
+        el("div", { style: "display:grid;gap:4px" }, [
+          el("span", { style: "font-size:11px;color:var(--tx2);font-weight:600", text: "Place at" }),
+          el("div", { class: "rc-place-seg" }, placeBtns),
+        ]),
+      ];
+      if (ins.is_image) {
+        bodyItems.push(el("div", { class: "rc-sl-row" }, [el("span", { text: "Duration" }), durInp, durOut]));
+      } else {
+        bodyItems.push(el("div", { class: "row", style: "justify-content:space-between;font-size:11px;color:var(--tx2)" }, [
+          el("span", {}, ["Start ", fromT]),
+          el("span", {}, ["End ", toT]),
+        ]));
+        bodyItems.push(el("div", { class: "rc-sl-row" }, [el("span", { text: "Volume" }), volInp, volOut]));
+        bodyItems.push(el("div", { class: "rc-sl-row" }, [el("span", { text: "Speed" }), el("div", { class: "rc-seg-sm" }, spBtns), el("output", { text: "" })]));
+      }
+      bodyItems.push(el("div", { style: "font-size:10.5px;color:var(--tx2)", text: "Resolution & FPS auto-match the main video via FFmpeg." }));
+
+      openSheet(el("b", { class: "rc-sheet-ttl" }, [svgEl("i-film", "i s"), "Trim & place"]), bodyItems, [
+        el("button", {
+          onclick: () => {
+            Object.assign(draft, { place: "after", volume: 100, speed: 1, from: 0, to: 0, duration: 3 });
+            volInp.value = "100"; volOut.textContent = "100%"; durInp.value = "3"; durOut.textContent = "3.0 s";
+            fromT.value = "0:00.000"; toT.value = "";
+            placeBtns.forEach((b, bi) => b.classList.toggle("on", placeVals[bi][0] === "after"));
+            spBtns.forEach((b, bi) => b.classList.toggle("on", [0.5, 1, 1.5, 2][bi] === 1));
+          },
+        }, "Reset"),
+        el("button", {
+          class: "pri",
+          onclick: () => {
+            Object.assign(ins, draft);
+            closeOverlays();
+            renderEditorCard();
+            renderMarks();
+          },
+        }, "Done"),
+      ]);
+    };
+
+    const editorCard = el("div", { class: "rc-edcard" });
+    const renderEditorCard = () => {
+      editorCard.innerHTML = "";
+      const modeSel = el("select", {
+        class: "rc-ed-mode",
+        "aria-label": "Converter mode",
+        onchange: (e) => {
+          convEditMode = e.target.value;
+          if (convEditMode === "edit" && !trimOn) {
+            trimOn = true;
+            tg.classList.add("on");
+            tg.setAttribute("aria-pressed", "true");
+            convTrimTools.classList.add("open");
+            convTrimTools.setAttribute("aria-hidden", "false");
+            convTrimTools.querySelectorAll("button").forEach((b) => { b.tabIndex = 0; });
+            syncConvTimeline();
+          }
+          if (convEditMode === "edit" && convClips.length === 0) {
+            const effD = (isFinite(vid.duration) && vid.duration > 0) ? vid.duration : Math.max(parseMsTime(toInp.value) || 0, 60);
+            const rawS = parseMsTime(fromInp.value);
+            const rawE = parseMsTime(toInp.value);
+            const s = isNaN(rawS) ? 0 : Math.max(0, Math.min(rawS, effD - 0.5));
+            const e = isNaN(rawE) ? effD : Math.max(s + 0.5, Math.min(rawE, effD));
+            convClips.push(makeDefaultPart(s, e));
+            selectedPartIdx = 0;
+          }
+          renderClipsBar();
+          renderEditorCard();
+          renderMarks();
+        },
+      }, [
+        el("option", { value: "cut", selected: convEditMode === "cut", text: "Cut Clips" }),
+        el("option", { value: "edit", selected: convEditMode === "edit", text: "Edit Full Video" }),
+      ]);
+
+      const bar = el("div", { class: "rc-ed-bar" }, [modeSel]);
+      if (convEditMode === "edit") {
+        bar.appendChild(el("button", {
+          class: `rc-ed-tab${convEdTab === "video" ? " on" : ""}`,
+          onclick: () => { convEdTab = "video"; renderEditorCard(); },
+        }, [svgEl("i-film", "i s"), "Video"]));
+        bar.appendChild(el("button", {
+          class: `rc-ed-tab${convEdTab === "audio" ? " on" : ""}`,
+          onclick: () => { convEdTab = "audio"; renderEditorCard(); },
+        }, [svgEl("i-vol", "i s"), "Audio"]));
+        const curP = (selectedPartIdx >= 0 && convClips[selectedPartIdx]) ? convClips[selectedPartIdx] : null;
+        if (curP) {
+          bar.appendChild(el("span", { class: "rc-ed-ptag", text: `Part ${selectedPartIdx + 1}` }));
+        }
+      }
+      editorCard.appendChild(bar);
+
+      if (convEditMode !== "edit") return;
+      const part = (selectedPartIdx >= 0 && convClips[selectedPartIdx]) ? convClips[selectedPartIdx] : null;
+      if (!part) {
+        editorCard.appendChild(el("div", { style: "font-size:11px;color:var(--tx2);padding:2px 2px", text: "Click + Add part to mark a section to edit." }));
+        return;
+      }
+
+      if (convEdTab === "video") {
+        const spMini = el("div", { class: "rc-sp-mini", title: "Playback speed for this part" },
+          [0.5, 1, 1.5, 2].map((sp) => el("button", {
+            class: Math.abs((part.speed || 1) - sp) < 0.01 ? "on" : "",
+            onclick: () => { part.speed = sp; renderEditorCard(); renderMarks(); },
+          }, `${sp}×`))
+        );
+        editorCard.appendChild(el("div", { class: "rc-v-acts" }, [
+          el("button", {
+            class: `rc-v-rm${part.remove ? " on" : ""}`,
+            onclick: () => { part.remove = !part.remove; renderEditorCard(); renderMarks(); renderClipsBar(); },
+          }, [svgEl("i-trash", "i s"), part.remove ? "Removed" : "Remove part"]),
+          spMini,
+        ]));
+        if (part.inserts && part.inserts.length) {
+          const list = el("div", { class: "rc-ed-list" });
+          part.inserts.forEach((ins, idx) => {
+            const pLbl = { before: "Before", replace: "Replace", after: "After" }[ins.place] || "After";
+            const dLbl = ins.is_image ? ` · ${Number(ins.duration || 3).toFixed(0)}s` : "";
+            list.appendChild(el("div", { class: "rc-vr" }, [
+              el("span", { class: "ic-b", style: "color:var(--blue)" }, svgEl("i-film", "i s")),
+              el("span", { class: "nm", text: ins.name || "Inserted clip", title: ins.name }),
+              el("span", { class: "rc-ins-pill", text: `${pLbl}${dLbl}` }),
+              el("button", {
+                class: "ic-b",
+                title: "Trim & place",
+                onclick: () => openVideoInsertPopup(part, ins),
+              }, svgEl("i-more", "i s")),
+            ]));
+          });
+          editorCard.appendChild(list);
+        }
+        editorCard.appendChild(el("button", {
+          class: "rc-btn-dashed",
+          onclick: async () => {
+            const r = await helperCmd("choose_file");
+            if (!r.ok || !r.data || !r.data.file_id) return;
+            const nm = r.data.name || r.data.file || "clip";
+            const ins = {
+              file_id: r.data.file_id,
+              name: nm,
+              is_image: isImgName(nm),
+              place: "after",
+              from: 0,
+              to: 0,
+              duration: 3,
+              volume: 100,
+              speed: 1,
+            };
+            part.inserts = part.inserts || [];
+            part.inserts.push(ins);
+            renderEditorCard();
+            renderMarks();
+            renderClipsBar();
+          },
+        }, [svgEl("i-plus", "i s"), "Insert clip / image"]));
+      } else {
+        const ov = typeof part.original_volume === "number" ? part.original_volume : 100;
+        const ovOut = el("output", { text: `${ov}%` });
+        const ovInp = el("input", {
+          type: "range", min: "0", max: "100", value: String(ov), "aria-label": "Original volume",
+          oninput: (e) => {
+            part.original_volume = Number(e.target.value);
+            ovOut.textContent = `${part.original_volume}%`;
+            renderMarks();
+          },
+        });
+        editorCard.appendChild(el("div", { class: "rc-ar" }, [
+          el("span", { class: "ic-b" }, svgEl(ov === 0 ? "i-mute" : "i-vol", "i s")),
+          el("span", { class: "nm", text: "Original" }),
+          ovInp,
+          ovOut,
+          el("button", {
+            class: `ic-b${ov === 0 ? " muted" : ""}`,
+            title: ov === 0 ? "Unmute original" : "Mute original",
+            onclick: () => {
+              if (ov === 0) part.original_volume = part.original_last || 100;
+              else { part.original_last = ov; part.original_volume = 0; }
+              renderEditorCard();
+              renderMarks();
+            },
+          }, svgEl(ov === 0 ? "i-vol" : "i-mute", "i s")),
+        ]));
+        if (part.audio_tracks && part.audio_tracks.length) {
+          const list = el("div", { class: "rc-ed-list" });
+          part.audio_tracks.forEach((tr, ti) => {
+            const tv = typeof tr.volume === "number" ? tr.volume : 100;
+            const tOut = el("output", { text: `${tv}%` });
+            const tInp = el("input", {
+              type: "range", class: "mu", min: "0", max: "150", value: String(tv), "aria-label": `${tr.name} volume`,
+              oninput: (e) => { tr.volume = Number(e.target.value); tOut.textContent = `${tr.volume}%`; },
+            });
+            list.appendChild(el("div", { class: "rc-ar" }, [
+              el("button", {
+                class: `ic-b${tv === 0 ? " muted" : ""}`,
+                title: tv === 0 ? "Unmute track" : "Mute track",
+                onclick: () => {
+                  if (tv === 0) tr.volume = tr.last || 100;
+                  else { tr.last = tv; tr.volume = 0; }
+                  renderEditorCard();
+                },
+              }, svgEl(tv === 0 ? "i-mute" : "i-music", "i s")),
+              el("span", { class: "nm", text: tr.name || "Music", title: tr.name }),
+              tInp,
+              tOut,
+              el("button", {
+                class: "ic-b",
+                title: "Trim & fade / Rename / Delete",
+                onclick: (ev) => {
+                  ev.stopPropagation();
+                  popMenu.innerHTML = "";
+                  popMenu.appendChild(el("button", { onclick: () => { closeOverlays(); openAudioTrimPopup(part, tr); } }, [svgEl("i-cut", "i s"), "Trim & fade"]));
+                  popMenu.appendChild(el("button", {
+                    onclick: () => {
+                      closeOverlays();
+                      const inp = el("input", { type: "text", value: tr.name || "" });
+                      openSheet(el("b", { class: "rc-sheet-ttl" }, [svgEl("i-edit", "i s"), "Rename track"]), [inp], [
+                        el("button", { class: "pri", onclick: () => { if (inp.value.trim()) tr.name = inp.value.trim(); closeOverlays(); renderEditorCard(); } }, "Save"),
+                      ]);
+                    },
+                  }, [svgEl("i-edit", "i s"), "Rename"]));
+                  popMenu.appendChild(el("hr"));
+                  popMenu.appendChild(el("button", { class: "danger", onclick: () => { closeOverlays(); part.audio_tracks.splice(ti, 1); renderEditorCard(); renderMarks(); renderClipsBar(); } }, [svgEl("i-trash", "i s"), "Delete"]));
+                  popMenu.hidden = false;
+                  const pRect = panel.getBoundingClientRect();
+                  const bRect = ev.currentTarget.getBoundingClientRect();
+                  popMenu.style.right = "14px";
+                  popMenu.style.top = `${Math.max(54, Math.min(bRect.bottom - pRect.top, pRect.height - popMenu.offsetHeight - 10))}px`;
+                },
+              }, svgEl("i-more", "i s")),
+            ]));
+          });
+          editorCard.appendChild(list);
+        }
+        editorCard.appendChild(el("button", {
+          class: "rc-btn-dashed",
+          onclick: async () => {
+            const r = await helperCmd("choose_file");
+            if (!r.ok || !r.data || !r.data.file_id) return;
+            part.audio_tracks = part.audio_tracks || [];
+            part.audio_tracks.push({
+              file_id: r.data.file_id,
+              name: r.data.name || r.data.file || "Music",
+              volume: 100,
+              from: 0,
+              to: 0,
+              offset: 0,
+              fade_in: 1,
+              fade_out: 2,
+              speed: 1,
+              loop: true,
+            });
+            renderEditorCard();
+            renderMarks();
+            renderClipsBar();
+          },
+        }, [svgEl("i-plus", "i s"), part.audio_tracks && part.audio_tracks.length ? "Add more music" : "Choose music"]));
+      }
+    };
+
     const mergeLabel = el("label", { hidden: true, style: "display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--tx2);margin-right:auto;cursor:pointer" }, [
       el("input", {
         type: "checkbox",
@@ -4009,11 +4454,11 @@
     ]);
     const clipsBar = el("div", { class: "rc-clips-bar", hidden: !trimOn });
     const renderClipsBar = () => {
-      clipsBar.hidden = !trimOn;
+      clipsBar.hidden = !trimOn && convEditMode !== "edit";
       clipsBar.innerHTML = "";
       clipsBar.appendChild(el("button", {
         class: "add-clip",
-        title: "Save current timeline range as a clip (add multiple clips without re-opening)",
+        title: convEditMode === "edit" ? "Mark current range as a part to edit" : "Save current timeline range as a clip",
         onclick: () => {
           const effD = (isFinite(vid.duration) && vid.duration > 0) ? vid.duration : Math.max(parseMsTime(toInp.value) || 0, 60);
           const rawS = parseMsTime(fromInp.value);
@@ -4021,32 +4466,58 @@
           const s = isNaN(rawS) ? 0 : Math.max(0, Math.min(rawS, effD));
           const e = isNaN(rawE) ? effD : Math.max(s, Math.min(rawE, effD));
           if (!(e > s)) { err.textContent = "End must be after start."; err.hidden = false; return; }
+          if (convEditMode === "edit" && convClips.some((c) => s < c.end - 0.05 && e > c.start + 0.05)) {
+            err.textContent = "Parts cannot overlap in Edit Full Video mode.";
+            err.hidden = false;
+            return;
+          }
           err.hidden = true;
-          convClips.push({ start: Number(s.toFixed(3)), end: Number(e.toFixed(3)), accurate: true });
+          convClips.push(makeDefaultPart(s, e));
+          selectedPartIdx = convClips.length - 1;
           renderClipsBar();
+          renderEditorCard();
+          renderMarks();
         },
-      }, "+ Add clip"));
+      }, convEditMode === "edit" ? "+ Add part" : "+ Add clip"));
       convClips.forEach((c, idx) => {
-        clipsBar.appendChild(el("span", { class: "rc-clip-pill" }, [
+        const cls = ["rc-clip-pill"];
+        if (convEditMode === "edit" && idx === selectedPartIdx) cls.push("on");
+        if (convEditMode === "edit" && c.remove) cls.push("rm");
+        else if (convEditMode === "edit" && c.inserts && c.inserts.length) cls.push("ins");
+        clipsBar.appendChild(el("span", { class: cls.join(" ") }, [
           el("button", {
-            title: "Jump handles to this clip",
+            title: "Select this part / clip",
             onclick: () => {
+              selectedPartIdx = idx;
               fromInp.value = fmtMs(c.start);
               toInp.value = fmtMs(c.end);
               endEdited = true;
               syncConvTimeline();
+              renderClipsBar();
+              renderEditorCard();
             },
-          }, `${fmtMMSS(c.start)}–${fmtMMSS(c.end)}`),
+          }, `${convEditMode === "edit" ? `${idx + 1} · ` : ""}${fmtMMSS(c.start)}–${fmtMMSS(c.end)}`),
           el("button", {
             class: "rm",
-            title: "Remove clip",
-            "aria-label": "Remove clip",
-            onclick: () => { convClips.splice(idx, 1); renderClipsBar(); },
+            title: "Remove",
+            "aria-label": "Remove",
+            onclick: () => {
+              convClips.splice(idx, 1);
+              if (selectedPartIdx >= convClips.length) selectedPartIdx = convClips.length - 1;
+              renderClipsBar();
+              renderEditorCard();
+              renderMarks();
+            },
           }, "×"),
         ]));
       });
-      mergeLabel.hidden = convClips.length < 2;
-      saveBtn.textContent = convClips.length > 1 ? (mergeClips ? `Merge (${convClips.length})` : `Save (${convClips.length} clips)`) : "Save";
+      if (convEditMode === "edit") {
+        mergeLabel.hidden = true;
+        saveBtn.textContent = "Save edited video";
+      } else {
+        mergeLabel.hidden = convClips.length < 2;
+        saveBtn.textContent = convClips.length > 1 ? (mergeClips ? `Merge (${convClips.length})` : `Save (${convClips.length} clips)`) : "Save";
+      }
     };
 
     const saveBtn = el("button", {
@@ -4057,10 +4528,75 @@
           err.hidden = false;
           return;
         }
+        const baseTitle = String(activeSource.title || activeSource.file).replace(/\s*\((?:MP4|WEBM|MKV|MOV|AVI|WMV|FLV|3GP|MP3|M4A|AAC|OGG|OPUS|WMA|WAV|FLAC|AIFF)\)$/i, "");
+        if (convEditMode === "edit") {
+          const activeParts = convClips.filter(isPartEdited);
+          if (!activeParts.length) {
+            err.textContent = "Mark a part and make at least one change (Audio, Remove part, Speed, or Insert).";
+            err.hidden = false;
+            return;
+          }
+          const editParts = activeParts.map((p) => ({
+            start: p.start,
+            end: p.end,
+            remove: Boolean(p.remove),
+            speed: p.speed || 1,
+            original_volume: typeof p.original_volume === "number" ? p.original_volume : 100,
+            audio_tracks: (p.audio_tracks || []).map((t) => ({
+              file_id: t.file_id,
+              name: t.name || "",
+              volume: typeof t.volume === "number" ? t.volume : 100,
+              from: t.from || 0,
+              to: t.to || 0,
+              offset: t.offset || 0,
+              fade_in: t.fade_in || 0,
+              fade_out: t.fade_out || 0,
+              speed: t.speed || 1,
+              loop: t.loop !== false,
+            })),
+            inserts: (p.inserts || []).map((ins) => ({
+              file_id: ins.file_id,
+              name: ins.name || "",
+              is_image: Boolean(ins.is_image),
+              place: ins.place || "after",
+              from: ins.from || 0,
+              to: ins.to || 0,
+              duration: ins.duration || 3,
+              volume: typeof ins.volume === "number" ? ins.volume : 100,
+              speed: ins.speed || 1,
+            })),
+          }));
+          const convertArgs = {
+            folder_id: activeSource.folder_id || state.defaultFolderId || "downloads",
+            mode,
+            format: fo.value,
+            quality: qu.value,
+            edit_parts: editParts,
+          };
+          if (activeSource.kind === "folder") convertArgs.file = activeSource.file;
+          else convertArgs.file_id = activeSource.file_id;
+          resetBatchIfIdle();
+          state.jobs.unshift(createJobObject({
+            kind: "convert",
+            url: activeSource.url || "",
+            title: `${baseTitle} (Edited ${fo.value.toUpperCase()})`,
+            format: fo.value,
+            quality: qu.value,
+            folder_id: convertArgs.folder_id,
+            convertArgs,
+          }));
+          cleanupConvMedia();
+          state.convTarget = null;
+          state.view = "queue";
+          state.queueStatusFilter = "";
+          pumpQueue();
+          render();
+          return;
+        }
         const trimList = [];
         if (trimOn) {
           if (convClips.length > 0) {
-            convClips.forEach((c) => trimList.push(c));
+            convClips.forEach((c) => trimList.push({ start: c.start, end: c.end, accurate: true }));
           } else {
             const effD = (isFinite(vid.duration) && vid.duration > 0) ? vid.duration : Math.max(parseMsTime(toInp.value) || 0, 60);
             const rawS = parseMsTime(fromInp.value);
@@ -4077,7 +4613,6 @@
         } else {
           trimList.push(null);
         }
-        const baseTitle = String(activeSource.title || activeSource.file).replace(/\s*\((?:MP4|WEBM|MKV|MOV|AVI|WMV|FLV|3GP|MP3|M4A|AAC|OGG|OPUS|WMA|WAV|FLAC|AIFF)\)$/i, "");
         resetBatchIfIdle();
         if (mergeClips && trimList.length >= 2 && trimList.every(Boolean)) {
           const convertArgs = {
@@ -4142,6 +4677,7 @@
       },
     }, "Save");
     renderClipsBar();
+    renderEditorCard();
 
     return el("div", { id: "rc-conv-root", class: "rc-conv" }, [
       el("div", { class: "rc-conv-hd" }, [
@@ -4155,6 +4691,7 @@
       el("div", { class: "rc-conv-src" }, [srcText]),
       player,
       clipsBar,
+      editorCard,
       el("div", { class: "rc-three" }, [
         el("div", { class: "rc-col" }, [el("small", { text: "Type" }), ty]),
         el("div", { class: "rc-col" }, [el("small", { text: "Format" }), fo]),
