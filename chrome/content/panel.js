@@ -4048,7 +4048,7 @@
 
     const openAudioTrimPopup = (part, tr) => {
       const partLen = Math.max(0.5, part.end - part.start);
-      const effDur = tr.dur > 0 ? tr.dur : Math.max(partLen, 180);
+      let effDur = tr.dur > 0 ? tr.dur : Math.max(partLen, 180);
       const draft = {
         volume: typeof tr.volume === "number" ? tr.volume : 100,
         from: Math.max(0, Math.min(effDur - 0.5, tr.from || 0)),
@@ -4099,13 +4099,13 @@
       const tgR = el("span", { class: "rc-wf-tg", text: fmtMMSS(draft.to > 0 ? draft.to : effDur) });
       const wfSel = el("div", { class: "rc-wf-sel" });
       const wfBars = el("div", { class: "rc-wf-bars" });
-      const barCount = 110;
+      const barCount = 160;
       const barEls = [];
       for (let i = 0; i < barCount; i++) {
         const seed = tr._peaks && tr._peaks.length === barCount
           ? tr._peaks[i]
-          : Math.abs(Math.sin(i * 0.145) * Math.cos(i * 0.048) + 0.16 * Math.sin(i * 0.44));
-        const h = 14 + Math.round(78 * Math.min(1, seed));
+          : Math.abs(Math.sin(i * 0.095) * Math.cos(i * 0.033) + 0.18 * Math.sin(i * 0.31));
+        const h = 8 + Math.round(86 * Math.min(1, seed));
         const bar = el("i", { style: `height:${Math.min(96, h)}%` });
         barEls.push(bar);
         wfBars.appendChild(bar);
@@ -4114,7 +4114,7 @@
         if (!peaks || peaks.length !== barCount) return;
         tr._peaks = peaks;
         barEls.forEach((b, i) => {
-          b.style.height = `${Math.min(96, 14 + Math.round(78 * peaks[i]))}%`;
+          b.style.height = `${Math.min(96, 8 + Math.round(86 * peaks[i]))}%`;
         });
       };
       const decodePeaksFromFile = async (file) => {
@@ -4123,23 +4123,39 @@
           if (!AC) return;
           const ctx = new AC();
           const buf = await ctx.decodeAudioData(await file.arrayBuffer());
-          if (buf.duration > 0 && !tr.dur) tr.dur = buf.duration;
-          const ch = buf.getChannelData(0);
-          const step = Math.max(1, Math.floor(ch.length / barCount));
+          if (buf.duration > 0) {
+            tr.dur = buf.duration;
+            effDur = buf.duration;
+            if (draft.to > effDur) draft.to = effDur;
+            if (draft.from >= effDur) draft.from = Math.max(0, effDur - 1);
+            if (head > effDur) head = draft.from;
+            syncEd();
+          }
+          const ch0 = buf.getChannelData(0);
+          const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
+          const step = Math.max(1, Math.floor(ch0.length / barCount));
           const raw = [];
           let max = 0.001;
           for (let i = 0; i < barCount; i++) {
-            let sum = 0;
+            let sumSq = 0;
+            let pk = 0;
             const start = i * step;
-            const end = Math.min(ch.length, start + step);
-            for (let j = start; j < end; j++) {
-              const v = Math.abs(ch[j]);
-              if (v > sum) sum = v;
+            const end = Math.min(ch0.length, start + step);
+            const stride = Math.max(1, Math.floor((end - start) / 1024));
+            let cnt = 0;
+            for (let j = start; j < end; j += stride) {
+              const s = ch1 ? (ch0[j] + ch1[j]) * 0.5 : ch0[j];
+              const v = Math.abs(s);
+              sumSq += s * s;
+              if (v > pk) pk = v;
+              cnt++;
             }
-            if (sum > max) max = sum;
-            raw.push(sum);
+            const rms = cnt > 0 ? Math.sqrt(sumSq / cnt) : 0;
+            const energy = rms * 0.72 + pk * 0.28;
+            if (energy > max) max = energy;
+            raw.push(energy);
           }
-          applyRealPeaks(raw.map((v) => v / max));
+          applyRealPeaks(raw.map((v) => Math.pow(Math.max(0, v / max), 0.9)));
           ctx.close().catch(() => {});
         } catch {}
       };
@@ -4213,7 +4229,11 @@
           pvRaf = requestAnimationFrame(tick);
         };
         a.onloadedmetadata = () => {
-          if (a.duration > 0 && !tr.dur) tr.dur = a.duration;
+          if (a.duration > 0 && isFinite(a.duration)) {
+            tr.dur = a.duration;
+            effDur = a.duration;
+            syncEd();
+          }
           a.currentTime = Math.max(0, Math.min(a.duration || effDur, draft.from));
         };
         a.play().then(() => { pvRaf = requestAnimationFrame(tick); }).catch(() => { stopPreview(); });
