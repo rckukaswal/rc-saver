@@ -7,6 +7,7 @@
   const EXTENSION_ID = "rc-saver@rcsaver.local";
   const APP_VERSION = "1.3.1";
   const STANDALONE = Boolean(window.__RC_SAVER_STANDALONE__);
+  const IS_SIDEBAR = Boolean(window.__RC_SAVER_SIDEBAR__);
   const canUseFSA = STANDALONE && typeof window.showDirectoryPicker === "function";
   const FSA_DB_NAME = "rc-saver-fsa";
   const FSA_STORE = "handles";
@@ -468,7 +469,7 @@
   shadow.appendChild(symWrap.firstChild);
 
   const backdrop = el("div", { id: "backdrop", onclick: () => setOpen(false) });
-  const panel = el("div", { id: "panel", class: STANDALONE ? "standalone" : state.pos, role: "dialog", "aria-label": "RC Saver" });
+  const panel = el("div", { id: "panel", class: IS_SIDEBAR ? "standalone sidebar" : (STANDALONE ? "standalone" : state.pos), role: "dialog", "aria-label": "RC Saver" });
   const getPanelWidthCss = () => {
     if (state.panelSize === "wide") return "560px";
     if (state.panelSize === "half") return "50vw";
@@ -6234,7 +6235,7 @@
   function render() {
     stopMirrorLoop();
     viewRoot.innerHTML = "";
-    panel.className = STANDALONE ? "standalone" : state.pos;
+    panel.className = IS_SIDEBAR ? "standalone sidebar" : (STANDALONE ? "standalone" : state.pos);
     applyPanelSize();
     panel.appendChild(resizeEdge);
     panel.hidden = !state.open;
