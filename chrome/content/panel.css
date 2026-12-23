@@ -778,6 +778,9 @@
   color: var(--tx2);
   font-size: 11.5px;
   margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rc-dl-tbl td.t-act {
   text-align: right;

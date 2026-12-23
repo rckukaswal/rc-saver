@@ -1580,9 +1580,23 @@
     updateQueueHeaderBadge();
   }
 
+  function shortErrorText(raw) {
+    const s = String(raw || "").replace(/^ERROR:\s*/i, "").replace(/\s+/g, " ").trim();
+    if (!s) return "Failed";
+    if (/no such file or directory|errno 2/i.test(s)) return "File missing (retry)";
+    if (/http error 403|forbidden/i.test(s)) return "Blocked (try login)";
+    if (/http error 429|too many requests/i.test(s)) return "Rate limited (wait)";
+    if (/timed?\s*out/i.test(s)) return "Timed out (retry)";
+    if (/sign in|login|cookies/i.test(s)) return "Login required";
+    if (/unavailable|private|removed/i.test(s)) return "Video unavailable";
+    if (/cancelled|canceled/i.test(s)) return "Cancelled";
+    return s.length > 36 ? `${s.slice(0, 35)}…` : s;
+  }
+
   function jobBadgeMeta(job) {
     const isAud = kindOfFormat(job.format || "") === "audio";
     const totalSteps = isAud ? 3 : 4;
+    if (job.cancelling || job.statusText === "Cancelling...") return ["prep", "Cancelling...", ""];
     if (job.status === "failed") return ["fail", "Failed", ""];
     if (job.status === "paused") return ["paused", "Paused", ""];
     if (job.status === "queued") return ["prep", "Pending", ""];
@@ -1984,6 +1998,10 @@
     j.percent = 0;
     j.speedBps = 0;
     j.error = "";
+    j.sizeText = "";
+    j.downloadedBytes = 0;
+    j.totalBytes = 0;
+    j.cancelling = false;
     j.pauseRequested = false;
     j.statusText = "Pending";
     pumpQueue();
@@ -2000,6 +2018,10 @@
         j.percent = 0;
         j.speedBps = 0;
         j.error = "";
+        j.sizeText = "";
+        j.downloadedBytes = 0;
+        j.totalBytes = 0;
+        j.cancelling = false;
         j.pauseRequested = false;
         j.statusText = "Pending";
       }
@@ -2017,13 +2039,28 @@
     if (job.status === "queued" || job.status === "paused") {
       job.status = "cancelled";
       job.statusText = "Cancelled";
+      showToast("Download cancelled", "", 2000);
       render();
       return;
     }
     if (job.status === "running") {
+      job.cancelling = true;
       job.statusText = "Cancelling...";
       updateQueueJobDOM(job);
       await helperCmd("cancel", { job_id: jobId });
+      job.cancelling = false;
+      job.status = "cancelled";
+      job.stage = "cancelled";
+      job.speedBps = 0;
+      job.statusText = "Cancelled";
+      showToast("Download cancelled", "", 2000);
+      if (state.view === "queue") {
+        renderQueueBody();
+        updateQueueSummaryDOM();
+      } else {
+        render();
+      }
+      updateQueueHeaderBadge();
     }
   }
 
@@ -6099,13 +6136,14 @@
         const pct = Math.max(0, Math.min(100, Math.round(j.percent || 0)));
         const spdTxt = (j.status === "running" && !isCv && j.speedBps > 0) ? humanSpeed(j.speedBps) : "—";
         const szTxt = jobSizeText(j);
-        const subTxt = isFail ? String(j.error || "Failed") : stepTxt;
+        const rawErr = isFail ? String(j.error || "Failed") : "";
+        const subTxt = isFail ? shortErrorText(rawErr) : stepTxt;
         const rowCells = [
           el("td", {}, el("div", { class: "t-name", text: j.title || "Video", title: j.title || "" })),
           el("td", { class: "t-nw" }, el("span", { id: `jq-chip-${j.id}`, class: `t-badge ${badgeCls}`, text: badgeTxt })),
           el("td", {}, [
             el("div", { class: "t-bar" }, el("i", { id: `jq-bar-${j.id}`, style: `width:${pct}%` })),
-            el("div", { id: `jq-meta-${j.id}`, class: "t-sub", text: subTxt }),
+            el("div", { id: `jq-meta-${j.id}`, class: "t-sub", text: subTxt, title: rawErr || subTxt }),
           ]),
           el("td", { id: `jq-spd-${j.id}`, class: "t-nw", text: spdTxt }),
           el("td", { id: `jq-sz-${j.id}`, class: "t-nw", text: szTxt }),
