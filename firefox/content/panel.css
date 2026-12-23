@@ -403,18 +403,29 @@
   margin-top: 0;
   margin-bottom: 0;
 }
-.rc-ch-row {
+.ttl .rc-ch-row {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  gap: 6px;
-  margin-top: 2px;
+  gap: 8px;
+  margin-top: 4px;
   color: var(--tx);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1.2;
+}
+.ttl .rc-ch-row > span {
+  display: inline;
+  color: var(--tx);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rc-ch-av {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
