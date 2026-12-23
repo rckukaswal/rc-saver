@@ -253,7 +253,36 @@ async function togglePanelOnTab(tab) {
   }
 }
 
+let cachedDisplayMode = "overlay";
+chrome.storage.local.get("rc_display_mode", (res) => {
+  if (res && res.rc_display_mode) cachedDisplayMode = res.rc_display_mode;
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.rc_display_mode && changes.rc_display_mode.newValue) {
+    cachedDisplayMode = changes.rc_display_mode.newValue;
+  }
+});
+
 chrome.action.onClicked.addListener((tab) => {
+  if (cachedDisplayMode === "sidebar") {
+    if (typeof browser !== "undefined" && browser.sidebarAction && typeof browser.sidebarAction.toggle === "function") {
+      browser.sidebarAction.toggle();
+      return;
+    }
+    if (chrome.sidePanel && typeof chrome.sidePanel.open === "function" && tab && tab.windowId) {
+      chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => togglePanelOnTab(tab));
+      return;
+    }
+  }
+  if (cachedDisplayMode === "window") {
+    chrome.windows.create({
+      url: chrome.runtime.getURL("pages/standalone.html"),
+      type: "popup",
+      width: 440,
+      height: 700,
+    });
+    return;
+  }
   togglePanelOnTab(tab);
 });
 

@@ -278,7 +278,7 @@
     pos: "right", // left | right | popup
     panelSize: "compact", // compact | wide | half | custom
     panelWidth: 400,
-    splitPage: true,
+    displayMode: "overlay", // overlay | sidebar | window
     view: "main", // main | settings | history
     settingsPage: null, // null | updates | appearance | maintenance | help | about
     url: "",
@@ -479,127 +479,17 @@
     }
     return "400px";
   };
-  let splitStyleEl = null;
-  const applyPanelSize = (liveDragging = false) => {
+  const applyPanelSize = () => {
     if (STANDALONE) return;
     const wStr = getPanelWidthCss();
     panel.style.width = wStr;
-    const doSplit = Boolean(state.open && state.splitPage && (state.pos === "left" || state.pos === "right"));
-    panel.classList.toggle("split", doSplit);
+    panel.classList.remove("split");
     const rootEl = document.documentElement;
-    if (doSplit) {
-      const gapCss = `calc(${wStr} + 16px)`;
-      const isRight = state.pos === "right";
-      rootEl.style.setProperty("--rc-split-w", gapCss);
-      if (!splitStyleEl) {
-        splitStyleEl = document.createElement("style");
-        splitStyleEl.id = "rc-saver-split-style";
-        (document.head || rootEl).appendChild(splitStyleEl);
-      }
-      splitStyleEl.textContent = `
-        html {
-          width: calc(100% - var(--rc-split-w)) !important;
-          margin-${isRight ? "right" : "left"}: var(--rc-split-w) !important;
-          margin-${isRight ? "left" : "right"}: 0 !important;
-          overflow-x: hidden !important;
-          box-sizing: border-box !important;
-        }
-        #masthead-container.ytd-app,
-        ytd-masthead {
-          width: calc(100% - var(--rc-split-w)) !important;
-          max-width: calc(100% - var(--rc-split-w)) !important;
-          ${isRight ? "left: 0 !important; right: auto !important;" : "left: var(--rc-split-w) !important; right: 0 !important;"}
-          box-sizing: border-box !important;
-        }
-        ytd-masthead #container.ytd-masthead {
-          width: 100% !important;
-          max-width: 100% !important;
-          min-width: 0 !important;
-          gap: 6px !important;
-          box-sizing: border-box !important;
-        }
-        ytd-masthead #start.ytd-masthead,
-        ytd-masthead #end.ytd-masthead {
-          flex: 0 0 auto !important;
-          min-width: 0 !important;
-        }
-        ytd-masthead #center.ytd-masthead {
-          flex: 1 1 auto !important;
-          min-width: 0 !important;
-          max-width: 100% !important;
-          margin: 0 6px !important;
-          overflow: hidden !important;
-        }
-        ytd-masthead ytd-searchbox,
-        ytd-masthead yt-searchbox,
-        ytd-masthead .ytSearchboxComponentHost,
-        ytd-masthead #search-form.ytd-searchbox {
-          flex: 1 1 auto !important;
-          min-width: 0 !important;
-          max-width: 100% !important;
-          width: 100% !important;
-        }
-        ytd-masthead #center.ytd-masthead {
-          flex: 1 1 120px !important;
-          min-width: 0 !important;
-          max-width: 100% !important;
-          margin: 0 6px !important;
-          overflow: hidden !important;
-        }
-        ytd-app[guide-persistent-and-visible] tp-yt-app-drawer#guide,
-        tp-yt-app-drawer#guide {
-          ${isRight ? "left: 0 !important;" : "left: var(--rc-split-w) !important;"}
-        }
-        ytd-watch-flexy #columns.ytd-watch-flexy {
-          max-width: 100% !important;
-          min-width: 0 !important;
-          box-sizing: border-box !important;
-        }
-        ytd-watch-flexy #primary.ytd-watch-flexy {
-          max-width: 100% !important;
-          min-width: 0 !important;
-          margin-left: 0 !important;
-          padding-right: 12px !important;
-          box-sizing: border-box !important;
-        }
-        ytd-watch-flexy #player-container-outer.ytd-watch-flexy,
-        ytd-watch-flexy #player.ytd-watch-flexy,
-        ytd-watch-flexy #ytd-player,
-        ytd-watch-flexy .html5-video-player,
-        ytd-watch-flexy .html5-video-container {
-          max-width: 100% !important;
-          min-width: 0 !important;
-          box-sizing: border-box !important;
-        }
-        ytd-watch-flexy video.html5-main-video {
-          max-width: 100% !important;
-          width: 100% !important;
-          height: 100% !important;
-          left: 0 !important;
-          object-fit: contain !important;
-        }
-        ytd-watch-flexy #secondary.ytd-watch-flexy {
-          max-width: 100% !important;
-          min-width: 0 !important;
-          padding-right: 12px !important;
-          box-sizing: border-box !important;
-        }
-      `;
-      if (!liveDragging) {
-        try { window.dispatchEvent(new Event("resize")); } catch {}
-      }
-    } else {
-      if (splitStyleEl) {
-        splitStyleEl.remove();
-        splitStyleEl = null;
-      }
-      rootEl.style.removeProperty("--rc-split-w");
-      rootEl.style.marginRight = "";
-      rootEl.style.marginLeft = "";
-      if (!liveDragging) {
-        try { window.dispatchEvent(new Event("resize")); } catch {}
-      }
-    }
+    rootEl.style.marginRight = "";
+    rootEl.style.marginLeft = "";
+    rootEl.style.removeProperty("--rc-split-w");
+    const oldSplit = document.getElementById("rc-saver-split-style");
+    if (oldSplit) oldSplit.remove();
   };
   const resizeEdge = el("div", {
     class: "rc-resize-edge",
@@ -623,14 +513,14 @@
       const w = Math.round(Math.max(380, Math.min(maxW, rawW)));
       state.panelSize = "custom";
       state.panelWidth = w;
-      applyPanelSize(true);
+      applyPanelSize();
     };
     const onUp = () => {
       resizeEdge.classList.remove("dragging");
       resizeEdge.removeEventListener("pointermove", onMove);
       resizeEdge.removeEventListener("pointerup", onUp);
       resizeEdge.removeEventListener("pointercancel", onUp);
-      applyPanelSize(false);
+      applyPanelSize();
       savePref({ rc_panel_size: "custom", rc_panel_width: state.panelWidth });
       if (state.view === "settings" && state.settingsPage === "appearance") render();
     };
@@ -6137,7 +6027,30 @@
           "aria-pressed": state.theme === val ? "true" : "false",
           onclick: () => { applyTheme(val); savePref({ rc_theme: val }); render(); },
         }, label))),
-        (!STANDALONE || IS_SIDEBAR) ? el("div", { style: "margin-top:18px" }, [
+        el("div", { style: "margin-top:18px" }, [
+          el("p", { class: "sh", text: "Open mode (toolbar click)" }),
+          el("select", {
+            "aria-label": "Open mode",
+            style: "width:100%;padding:7px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--neu);color:var(--tx);font:inherit;font-size:12.5px;",
+            onchange: (e) => {
+              state.displayMode = e.target.value;
+              savePref({ rc_display_mode: state.displayMode });
+              const labels = {
+                overlay: "Floating overlay (current tab only)",
+                sidebar: "Browser sidebar (native split)",
+                window: "Pop-out window (separate window)",
+              };
+              showToast(`Saved: ${labels[state.displayMode] || state.displayMode}`, "info");
+              render();
+            },
+          }, [
+            el("option", { value: "overlay", selected: state.displayMode === "overlay", text: "Floating overlay (this tab only)" }),
+            el("option", { value: "sidebar", selected: state.displayMode === "sidebar", text: "Browser sidebar (native split screen)" }),
+            el("option", { value: "window", selected: state.displayMode === "window", text: "Pop-out window (side-by-side)" }),
+          ]),
+          el("p", { class: "help", text: "None of these modes alter or crop any website's layout. Choose your favorite and click the RC Saver toolbar icon." }),
+        ]),
+        (!STANDALONE && state.displayMode === "overlay") ? el("div", { style: "margin-top:14px" }, [
           el("p", { class: "sh", text: "Panel position on site" }),
           el("div", { class: "seg", role: "group", "aria-label": "Panel position" }, [
             ["left", "Left", "i-pl-l"], ["right", "Right", "i-pl-r"], ["popup", "Popup", "i-pop"],
@@ -6146,22 +6059,15 @@
             "aria-pressed": state.pos === pos ? "true" : "false",
             onclick: () => {
               state.pos = pos;
-              if (!STANDALONE) {
-                panel.className = pos;
-                backdrop.classList.toggle("show", state.open && pos === "popup");
-                applyPanelSize();
-              } else if (IS_SIDEBAR) {
-                showToast(pos === "popup" ? "Popup mode saved — click toolbar icon to open" : "Sidebar mode saved — move Left/Right from browser sidebar header", "info");
-              }
+              panel.className = pos;
+              backdrop.classList.toggle("show", state.open && pos === "popup");
+              applyPanelSize();
               savePref({ rc_pos: pos });
               render();
             },
           }, [svgEl(ic, "i"), label]))),
-          el("p", { class: "help", text: IS_SIDEBAR
-            ? "Browser sidebar splits the page natively. Use the browser's sidebar header to switch Left/Right, or choose Popup here to open over the page."
-            : "Dock RC Saver to the left or right of the page, or open it as a centered popup." }),
-          !IS_SIDEBAR ? el("p", { class: "sh", style: "margin-top:14px", text: "Panel width" }) : null,
-          !IS_SIDEBAR ? el("div", { class: "seg", role: "group", "aria-label": "Panel width" }, [
+          el("p", { class: "sh", style: "margin-top:14px", text: "Panel width" }),
+          el("div", { class: "seg", role: "group", "aria-label": "Panel width" }, [
             ["compact", "Compact"], ["wide", "Wide"], ["half", "Half"],
           ].map(([sz, label]) => el("button", {
             class: state.panelSize === sz ? "on" : "",
@@ -6172,22 +6078,8 @@
               savePref({ rc_panel_size: sz });
               render();
             },
-          }, label))) : null,
-          !IS_SIDEBAR ? el("p", { class: "help", text: "Choose Compact (400px), Wide (560px), or Half screen. You can also drag the inner edge of the panel." }) : null,
-          !IS_SIDEBAR ? el("div", { class: "card", style: "margin-top:8px" }, [
-            el("label", { class: "sw-row" }, [
-              el("input", {
-                type: "checkbox",
-                checked: state.splitPage,
-                onchange: (e) => {
-                  state.splitPage = e.target.checked;
-                  applyPanelSize();
-                  savePref({ rc_split_page: state.splitPage });
-                },
-              }),
-              "Split screen (push site aside)",
-            ]),
-          ]) : null,
+          }, label))),
+          el("p", { class: "help", text: "Choose Compact (400px), Wide (560px), or Half screen. You can also drag the inner edge of the panel." }),
         ]) : null,
         el("div", { style: "margin-top:18px" }, [
           el("p", { class: "sh", text: "Notifications" }),
@@ -6498,13 +6390,15 @@
 
   // Load saved preferences & boot
   (async () => {
-    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_panel_size", "rc_panel_width", "rc_split_page", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
+    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_panel_size", "rc_panel_width", "rc_display_mode", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
     if (prefs.ok && prefs.data) {
       applyTheme(prefs.data.rc_theme || "");
       if (prefs.data.rc_pos) state.pos = prefs.data.rc_pos;
       if (prefs.data.rc_panel_size) state.panelSize = prefs.data.rc_panel_size;
       if (typeof prefs.data.rc_panel_width === "number" && prefs.data.rc_panel_width >= 380) state.panelWidth = prefs.data.rc_panel_width;
-      if (typeof prefs.data.rc_split_page === "boolean") state.splitPage = prefs.data.rc_split_page;
+      if (prefs.data.rc_display_mode === "overlay" || prefs.data.rc_display_mode === "sidebar" || prefs.data.rc_display_mode === "window") {
+        state.displayMode = prefs.data.rc_display_mode;
+      }
       applyPanelSize();
       if (prefs.data.rc_parallel) state.parallelCount = Math.max(1, Math.min(6, Number(prefs.data.rc_parallel) || 4));
       if (typeof prefs.data.rc_split_convert === "boolean") state.splitConvert = prefs.data.rc_split_convert;
