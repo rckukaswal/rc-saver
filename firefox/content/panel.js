@@ -1269,6 +1269,18 @@
       state.trimEnd = 0;
     }
 
+    if (c.type === "video" && c.platform === "YouTube" && src === "tab") {
+      const nextVid = extractYouTubeId(raw);
+      if (nextVid && nextVid !== state.ytVideoId) {
+        const oldLive = readYouTubeLiveMeta(true);
+        state.prevYtTitle = oldLive.title || state.ytLastLiveTitle || "";
+        state.prevYtChannel = oldLive.channel || state.ytLastLiveChannel || "";
+        state.ytVideoId = nextVid;
+        state.ytLastLiveTitle = "";
+        state.ytLastLiveChannel = "";
+      }
+      scheduleYouTubeMetaRefresh(raw);
+    }
     if ((c.type === "video" || c.type === "list") && state.helperStatus === "connected") {
       scheduleFetchInfo();
     }
@@ -2755,16 +2767,67 @@
     return sw;
   }
 
-  function readYouTubeLiveMeta() {
+  let ytMetaTimers = [];
+  function scheduleYouTubeMetaRefresh(targetUrl) {
+    ytMetaTimers.forEach((t) => clearTimeout(t));
+    ytMetaTimers = [];
+    if (STANDALONE || state.platform !== "YouTube" || state.src !== "tab") return;
+    const syncOnce = () => {
+      if (state.url !== targetUrl || !state.open || state.view !== "main") return;
+      const live = readYouTubeLiveMeta();
+      const chChanged = Boolean(live.channel && live.channel !== state.ytLastLiveChannel);
+      const tChanged = Boolean(live.title && live.title !== state.ytLastLiveTitle);
+      if (!chChanged && !tChanged) return;
+      if (live.title) state.ytLastLiveTitle = live.title;
+      if (live.channel) state.ytLastLiveChannel = live.channel;
+      const ttlB = shadow.querySelector(".box .ttl > b");
+      const infoTitle = (state.info && state.info.title && !/^youtube$/i.test(state.info.title.trim())) ? state.info.title : "";
+      const preferLive = Boolean(live.title && (state.isRadioMix || !infoTitle || /^Mix\s*-\s*/i.test(infoTitle)));
+      const bestTitle = preferLive ? live.title : (infoTitle || live.title);
+      if (ttlB && bestTitle) {
+        ttlB.textContent = bestTitle;
+        ttlB.title = bestTitle;
+      }
+      const deskTitle = shadow.getElementById("rc-desk-title");
+      if (deskTitle && bestTitle && shadow.activeElement !== deskTitle) {
+        deskTitle.value = bestTitle;
+      }
+      const chSpan = shadow.querySelector(".box .ttl .rc-ch-row > span");
+      if (chSpan && live.channel) {
+        chSpan.textContent = live.channel;
+      }
+      const avImg = shadow.querySelector(".box .ttl .rc-ch-av");
+      const ytOwnerImg = document.querySelector("#owner ytd-video-owner-renderer img#img, ytd-video-owner-renderer #avatar img");
+      if (avImg && ytOwnerImg && ytOwnerImg.src && /^https?:\/\//i.test(ytOwnerImg.src)) {
+        avImg.src = ytOwnerImg.src;
+      }
+    };
+    [250, 700, 1400, 2500, 4000].forEach((ms) => {
+      ytMetaTimers.push(setTimeout(syncOnce, ms));
+    });
+  }
+
+  function readYouTubeLiveMeta(rawBypass = false) {
     if (STANDALONE || state.platform !== "YouTube" || state.src !== "tab") return { title: "", channel: "" };
+    const flexy = document.querySelector("ytd-watch-flexy");
+    const flexyVid = flexy ? (flexy.getAttribute("video-id") || "") : "";
+    const curVid = state.ytVideoId || extractYouTubeId(state.url);
+    if (!rawBypass && flexyVid && curVid && flexyVid !== curVid) {
+      return { title: "", channel: "" };
+    }
     const titleEl = document.querySelector("ytd-watch-metadata #title h1 yt-formatted-string, h1.ytd-watch-metadata yt-formatted-string, #title h1");
     const rawDom = (titleEl && titleEl.textContent ? titleEl.textContent : "").trim();
     const domTitle = /^youtube$/i.test(rawDom) ? "" : rawDom;
     const rawTab = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube$/i, "").trim();
     const tabTitle = /^youtube$/i.test(rawTab) ? "" : rawTab;
+    let title = domTitle || tabTitle;
     const chEl = document.querySelector("#owner ytd-video-owner-renderer #channel-name a, #owner ytd-channel-name #text a, ytd-video-owner-renderer #channel-name yt-formatted-string, #upload-info #channel-name a");
-    const channel = (chEl && chEl.textContent ? chEl.textContent : "").trim();
-    return { title: domTitle || tabTitle, channel };
+    let channel = (chEl && chEl.textContent ? chEl.textContent : "").trim();
+    if (!rawBypass && state.prevYtTitle && title === state.prevYtTitle) {
+      title = "";
+      if (state.prevYtChannel && channel === state.prevYtChannel) channel = "";
+    }
+    return { title, channel };
   }
 
   function renderSingleCard() {
