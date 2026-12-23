@@ -1269,12 +1269,17 @@
       state.trimEnd = 0;
     }
 
-    if (c.type === "video" && c.platform === "YouTube" && src === "tab") {
+    if ((c.type === "video" || c.type === "list") && c.platform === "YouTube" && src === "tab") {
       const nextVid = extractYouTubeId(raw);
       if (nextVid && nextVid !== state.ytVideoId) {
-        const oldLive = readYouTubeLiveMeta(true);
-        state.prevYtTitle = oldLive.title || state.ytLastLiveTitle || "";
-        state.prevYtChannel = oldLive.channel || state.ytLastLiveChannel || "";
+        if (state.ytVideoId) {
+          const oldLive = readYouTubeLiveMeta(true);
+          state.prevYtTitle = oldLive.title || state.ytLastLiveTitle || "";
+          state.prevYtChannel = oldLive.channel || state.ytLastLiveChannel || "";
+        } else {
+          state.prevYtTitle = "";
+          state.prevYtChannel = "";
+        }
         state.ytVideoId = nextVid;
         state.ytLastLiveTitle = "";
         state.ytLastLiveChannel = "";
