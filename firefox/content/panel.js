@@ -4099,7 +4099,7 @@
       const tgR = el("span", { class: "rc-wf-tg", text: fmtMMSS(draft.to > 0 ? draft.to : effDur) });
       const wfSel = el("div", { class: "rc-wf-sel" });
       const wfCanvas = el("canvas", { class: "rc-wf-canvas" });
-      const barCount = 500;
+      const barCount = 300;
       const makeFallbackPeaks = () => {
         const arr = new Float32Array(barCount);
         for (let i = 0; i < barCount; i++) {
