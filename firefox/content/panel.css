@@ -729,11 +729,15 @@
   padding: 36px 16px;
 }
 .rc-dl-tbl .t-name {
-  max-width: 280px;
+  max-width: 210px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
+}
+.rc-dl-tbl td.t-nw,
+.rc-dl-tbl th.t-nw {
+  white-space: nowrap;
 }
 #panel.rc-desktop .rc-conv {
   width: 100%;

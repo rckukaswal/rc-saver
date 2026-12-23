@@ -1542,20 +1542,37 @@
   }
 
   function jobBadgeMeta(job) {
-    if (job.status === "failed") return ["fail", "Failed"];
-    if (job.status === "paused") return ["paused", "Paused"];
-    if (job.status === "queued") return ["prep", "Pending"];
-    if (job.phase === "convert" || job.stage === "converting" || job.stage === "merging") return ["cv", "Converting"];
-    if (job.stage === "preparing" || (!job.speedBps && (job.percent || 0) <= 0)) return ["prep", "Preparing"];
-    const m = String(job.statusText || "").match(/\b(\d+\/\d+)\b/);
-    return ["run", m ? `Downloading ${m[1]}` : "Downloading"];
+    const isAud = kindOfFormat(job.format || "") === "audio";
+    const totalSteps = isAud ? 3 : 4;
+    if (job.status === "failed") return ["fail", "Failed", ""];
+    if (job.status === "paused") return ["paused", "Paused", ""];
+    if (job.status === "queued") return ["prep", "Pending", ""];
+    if (job.phase === "convert" || job.stage === "converting" || job.stage === "merging") {
+      return ["cv", "Converting", `Step ${totalSteps}/${totalSteps}`];
+    }
+    if (job.stage === "preparing" || (!job.speedBps && (job.percent || 0) <= 0)) {
+      return ["prep", "Preparing", `Step 1/${totalSteps}`];
+    }
+    const txt = String(job.statusText || "");
+    if (isAud || /\baudio\b/i.test(txt)) {
+      return ["run", "Downloading audio", isAud ? `Step 2/${totalSteps}` : `Step 3/${totalSteps}`];
+    }
+    return ["run", "Downloading video", `Step 2/${totalSteps}`];
+  }
+
+  function compactSizePair(raw) {
+    const m = String(raw || "").match(/^\s*([\d.]+)\s*([KMGTP]?B)\s*\/\s*([\d.]+)\s*([KMGTP]?B)\s*$/i);
+    if (m && m[2].toUpperCase() === m[4].toUpperCase()) {
+      return `${m[1]} / ${m[3]} ${m[4].toUpperCase()}`;
+    }
+    return raw;
   }
 
   function jobSizeText(job) {
     if (job.downloadedBytes > 0 && job.totalBytes > 0) {
-      return `${humanSize(job.downloadedBytes)} / ${humanSize(job.totalBytes)}`;
+      return compactSizePair(`${humanSize(job.downloadedBytes)} / ${humanSize(job.totalBytes)}`);
     }
-    if (job.sizeText) return job.sizeText;
+    if (job.sizeText) return compactSizePair(job.sizeText);
     if (job.totalBytes > 0) return humanSize(job.totalBytes);
     if (job.downloadedBytes > 0) return humanSize(job.downloadedBytes);
     if (job.sizeBytes > 0) return humanSize(job.sizeBytes);
@@ -1571,7 +1588,7 @@
     const spdEl = shadow.getElementById(`jq-spd-${job.id}`);
     const szEl = shadow.getElementById(`jq-sz-${job.id}`);
     const modeCls = job.status === "paused" ? "pz" : (job.phase === "convert" ? "cv" : "dl");
-    const [bCls, bTxt] = jobBadgeMeta(job);
+    const [bCls, bTxt, stepTxt] = jobBadgeMeta(job);
     const pct = Math.max(0, Math.min(100, job.percent || 0));
     if (barWrap) barWrap.className = `pbar ${modeCls}`;
     if (bar) bar.style.width = `${pct}%`;
@@ -1597,7 +1614,7 @@
     }
     if (meta) {
       if (meta.classList.contains("t-sub")) {
-        meta.textContent = job.status === "failed" ? String(job.error || "Failed") : (job.eta && job.status === "running" ? `${job.eta} left` : "");
+        meta.textContent = job.status === "failed" ? String(job.error || "Failed") : stepTxt;
       } else {
         meta.textContent = job.statusText || "";
         meta.className = `q-meta ${job.status === "failed" || job.status === "cancelled" ? "err" : (job.status === "done" ? "ok" : "")}`;
@@ -5946,20 +5963,20 @@
         const isWait = j.status === "queued";
         const isFail = j.status === "failed";
         const isCv = j.status === "running" && j.phase === "convert";
-        const [badgeCls, badgeTxt] = jobBadgeMeta(j);
+        const [badgeCls, badgeTxt, stepTxt] = jobBadgeMeta(j);
         const pct = Math.max(0, Math.min(100, Math.round(j.percent || 0)));
         const spdTxt = (j.status === "running" && !isCv && j.speedBps > 0) ? humanSpeed(j.speedBps) : "—";
         const szTxt = jobSizeText(j);
-        const subTxt = isFail ? String(j.error || "Failed") : (j.eta && j.status === "running" ? `${j.eta} left` : "");
+        const subTxt = isFail ? String(j.error || "Failed") : stepTxt;
         const rowCells = [
           el("td", {}, el("div", { class: "t-name", text: j.title || "Video", title: j.title || "" })),
-          el("td", {}, el("span", { id: `jq-chip-${j.id}`, class: `t-badge ${badgeCls}`, text: badgeTxt })),
+          el("td", { class: "t-nw" }, el("span", { id: `jq-chip-${j.id}`, class: `t-badge ${badgeCls}`, text: badgeTxt })),
           el("td", {}, [
             el("div", { class: "t-bar" }, el("i", { id: `jq-bar-${j.id}`, style: `width:${pct}%` })),
             el("div", { id: `jq-meta-${j.id}`, class: "t-sub", text: subTxt }),
           ]),
-          el("td", { id: `jq-spd-${j.id}`, text: spdTxt }),
-          el("td", { id: `jq-sz-${j.id}`, text: szTxt }),
+          el("td", { id: `jq-spd-${j.id}`, class: "t-nw", text: spdTxt }),
+          el("td", { id: `jq-sz-${j.id}`, class: "t-nw", text: szTxt }),
           el("td", { class: "t-act" }, isFail ? [
             el("button", { class: "t-act-btn", title: "Retry", "aria-label": "Retry", onclick: () => retryJob(j.id) }, svgEl("i-ref", "i s")),
             el("button", { class: "t-act-btn", title: "Remove", "aria-label": "Remove", onclick: () => { state.jobs = state.jobs.filter((x) => x.id !== j.id); renderQueueBody(); updateQueueSummaryDOM(); } }, svgEl("i-cx", "i s")),
