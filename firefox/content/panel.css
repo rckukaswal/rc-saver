@@ -705,10 +705,18 @@
 }
 .rc-dl-tbl {
   width: 100%;
-  min-width: 680px;
+  min-width: 720px;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 13px;
 }
+.rc-dl-tbl th.col-cb { width: 38px; }
+.rc-dl-tbl th.col-name { width: auto; }
+.rc-dl-tbl th.col-stat { width: 185px; }
+.rc-dl-tbl th.col-prog { width: 186px; }
+.rc-dl-tbl th.col-spd { width: 92px; }
+.rc-dl-tbl th.col-sz { width: 124px; }
+.rc-dl-tbl th.col-act { width: 94px; }
 .rc-dl-tbl th,
 .rc-dl-tbl td {
   text-align: left;
@@ -797,7 +805,8 @@
   padding: 36px 16px;
 }
 .rc-dl-tbl .t-name {
-  max-width: 210px;
+  width: 100%;
+  max-width: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -2755,20 +2755,33 @@
     return sw;
   }
 
+  function readYouTubeLiveMeta() {
+    if (STANDALONE || state.platform !== "YouTube" || state.src !== "tab") return { title: "", channel: "" };
+    const titleEl = document.querySelector("ytd-watch-metadata #title h1 yt-formatted-string, h1.ytd-watch-metadata yt-formatted-string, #title h1");
+    const domTitle = (titleEl && titleEl.textContent ? titleEl.textContent : "").trim();
+    const tabTitle = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube$/i, "").trim();
+    const chEl = document.querySelector("#owner ytd-video-owner-renderer #channel-name a, #owner ytd-channel-name #text a, ytd-video-owner-renderer #channel-name yt-formatted-string, #upload-info #channel-name a");
+    const channel = (chEl && chEl.textContent ? chEl.textContent : "").trim();
+    return { title: domTitle || tabTitle, channel };
+  }
+
   function renderSingleCard() {
     const kind = kindOfFormat(state.format);
     const hasList = state.mediaType === "list" && state.info && Array.isArray(state.info.entries) && state.info.entries.length > 0;
     const isDirectVideo = state.mediaType === "video" && state.platform === "Direct video link" && /\.(mp4|webm|mov)(\?|$)/i.test(state.url);
     const ytId = state.platform === "YouTube" ? extractYouTubeId(state.url) : "";
-    const pageTabTitle = (!STANDALONE && state.src === "tab" && document.title)
-      ? document.title.replace(/\s*-\s*YouTube$/i, "").trim()
-      : "";
+    const ytLive = readYouTubeLiveMeta();
+    const infoTitle = (state.info && state.info.title) || "";
+    const preferLiveTitle = Boolean(ytLive.title && (state.isRadioMix || !infoTitle || /^Mix\s*-\s*/i.test(infoTitle)));
     const title = state.localFile
       ? state.localFile.name
-      : (state.info && state.info.title) || pageTabTitle || (state.mediaType === "wa" ? "Status video" : `${state.platform || "Video"}`);
+      : (preferLiveTitle ? ytLive.title : (infoTitle || ytLive.title)) || (state.mediaType === "wa" ? "Status video" : `${state.platform || "Video"}`);
     const subtitle = state.localFile
       ? "Local file"
-      : (state.info && state.info.uploader) || (state.duration > 0 ? fmtMMSS(state.duration) : state.platform);
+      : (state.info && state.info.uploader && !state.isRadioMix ? state.info.uploader : "")
+        || ytLive.channel
+        || (state.info && state.info.uploader)
+        || (state.duration > 0 ? fmtMMSS(state.duration) : state.platform);
     const badgeText = state.trimOpen && state.trimEnd > state.trimStart
       ? `Clip ${fmtPrecise(state.trimEnd - state.trimStart)}`
       : `Full ${kind}`;
@@ -3153,10 +3166,6 @@
       srcNote = el("p", { class: "note" }, [svgEl("i-up", "i s"), "Local file · Extract audio or trim clip"]);
     } else if (state.mediaType === "wa") {
       srcNote = el("p", { class: "note" }, [svgEl("i-wa", "i s c-wa"), "WhatsApp Web · Status open in the current tab"]);
-    } else if (state.mediaType === "list" || state.isRadioMix) {
-      const [iconId, iconCls] = SITE_ICONS[state.platform] || ["i-globe", ""];
-      const msg = state.mediaType === "list" ? "Playlist detected" : "Radio mix (current video)";
-      srcNote = el("p", { class: "note" }, [svgEl(iconId, `i s ${iconCls}`), msg]);
     }
 
     const detectedChooser = (showEmpty && state.detectedItems.length > 0) ? el("div", { class: "detected-box" }, [
@@ -3278,10 +3287,13 @@
             el("input", {
               id: "rc-desk-title",
               type: "text",
-              value: (state.localFile && state.localFile.name)
-                || (state.info && state.info.title)
-                || (state.platform === "YouTube" && !STANDALONE ? (document.title || "").replace(/\s*-\s*YouTube$/i, "").trim() : "")
-                || "",
+              value: (() => {
+                if (state.localFile && state.localFile.name) return state.localFile.name;
+                const ytLive = readYouTubeLiveMeta();
+                const infoTitle = (state.info && state.info.title) || "";
+                if (ytLive.title && (state.isRadioMix || !infoTitle || /^Mix\s*-\s*/i.test(infoTitle))) return ytLive.title;
+                return infoTitle || ytLive.title || "";
+              })(),
               placeholder: "Video title",
               oninput: (e) => {
                 if (state.info) state.info.title = e.target.value;
@@ -6069,15 +6081,15 @@
         tbody.appendChild(el("tr", {}, el("td", { class: "t-empty", colSpan: showCb ? "7" : "6", text: filterActive || q ? "No downloads match your filter." : "No active downloads. Completed files are in History." })));
       }
       const headCells = [
-        el("th", { text: "Name" }),
-        el("th", { text: "Status" }),
-        el("th", { text: "Progress" }),
-        el("th", { text: "Speed" }),
-        el("th", { text: "Size" }),
-        el("th", { style: "text-align:right", text: "Actions" }),
+        el("th", { class: "col-name", text: "Name" }),
+        el("th", { class: "col-stat", text: "Status" }),
+        el("th", { class: "col-prog", text: "Progress" }),
+        el("th", { class: "col-spd", text: "Speed" }),
+        el("th", { class: "col-sz", text: "Size" }),
+        el("th", { class: "col-act", style: "text-align:right", text: "Actions" }),
       ];
       if (showCb) {
-        headCells.unshift(el("th", {}, el("input", {
+        headCells.unshift(el("th", { class: "col-cb" }, el("input", {
           type: "checkbox",
           "aria-label": "Select all",
           checked: visDone.length > 0 && visDone.every((x) => state.selectedIds.has(x.id)),
