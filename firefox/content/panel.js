@@ -3530,7 +3530,7 @@
         srcText.title = fileName;
       }
     };
-    const MAX_PEAK_DECODE_BYTES = 120 * 1024 * 1024;
+    const MAX_PEAK_DECODE_BYTES = 350 * 1024 * 1024;
     const sessionMedia = new Map();
     const mediaKey = (name) => String(name || "").split(/[\\/]/).pop().trim().toLowerCase();
     const cacheMediaFile = (f) => {
@@ -4482,6 +4482,15 @@
       ].forEach((n) => popSheet.appendChild(n));
       popSheet.hidden = false;
       requestAnimationFrame(() => syncWf());
+      if (!tr._peaks) {
+        const cEntry = tr.name ? findCachedMedia(tr.name) : null;
+        if (cEntry && cEntry.file) {
+          decodePeaksFromFile(cEntry.file).then(() => {
+            cEntry.dur = tr.dur || cEntry.dur;
+            cEntry.peaks = tr._peaks || cEntry.peaks;
+          });
+        }
+      }
     };
 
     const openVideoInsertPopup = (part, ins) => {
@@ -4810,33 +4819,44 @@
           });
           editorCard.appendChild(list);
         }
-        editorCard.appendChild(el("button", {
-          class: "rc-btn-dashed",
-          onclick: async () => {
-            const r = await helperCmd("choose_file");
-            if (!r.ok || !r.data || !r.data.file_id) return;
-            const trName = r.data.name || r.data.file || "Music";
-            const cached = findCachedMedia(trName);
+        const musicInp = el("input", {
+          type: "file",
+          accept: "audio/*,video/*",
+          multiple: true,
+          hidden: true,
+          onchange: (e) => {
+            const files = Array.from((e.target.files) || []).filter(isMediaFileObj);
+            if (!files.length) return;
             part.audio_tracks = part.audio_tracks || [];
-            part.audio_tracks.push({
-              file_id: r.data.file_id,
-              name: trName,
-              _fileUrl: cached ? cached.url : "",
-              dur: cached && cached.dur > 0 ? cached.dur : 0,
-              _peaks: cached && cached.peaks ? cached.peaks : null,
-              volume: 100,
-              from: 0,
-              to: 0,
-              offset: 0,
-              fade_in: 1,
-              fade_out: 2,
-              speed: 1,
-              loop: true,
+            files.forEach((f) => {
+              const entry = cacheMediaFile(f);
+              const tr = {
+                file_id: "",
+                name: f.name,
+                _fileUrl: entry ? entry.url : "",
+                dur: entry && entry.dur > 0 ? entry.dur : 0,
+                _peaks: entry && entry.peaks ? entry.peaks : null,
+                volume: 100,
+                from: 0,
+                to: 0,
+                offset: 0,
+                fade_in: 1,
+                fade_out: 2,
+                speed: 1,
+                loop: true,
+              };
+              part.audio_tracks.push(tr);
             });
+            musicInp.value = "";
             renderEditorCard();
             renderMarks();
             renderClipsBar();
           },
+        });
+        editorCard.appendChild(musicInp);
+        editorCard.appendChild(el("button", {
+          class: "rc-btn-dashed",
+          onclick: () => musicInp.click(),
         }, [svgEl("i-plus", "i s"), part.audio_tracks && part.audio_tracks.length ? "Add more music" : "Choose music"]));
       }
     };
@@ -4922,7 +4942,7 @@
 
     const saveBtn = el("button", {
       class: "pri",
-      onclick: () => {
+      onclick: async () => {
         if (!activeSource) {
           err.textContent = "Choose a file first (or drop a saved download onto the player).";
           err.hidden = false;
@@ -4935,6 +4955,16 @@
             err.textContent = "Mark a part and make at least one change (Audio, Remove part, Speed, or Insert).";
             err.hidden = false;
             return;
+          }
+          for (const p of activeParts) {
+            for (const t of (p.audio_tracks || [])) {
+              if (!t.file_id) {
+                showToast(`Select "${t.name || "music"}" to export`, "info");
+                const lr = await helperCmd("choose_file");
+                if (!lr.ok || !lr.data || !lr.data.file_id) return;
+                t.file_id = lr.data.file_id;
+              }
+            }
           }
           const editParts = activeParts.map((p) => ({
             start: p.start,
