@@ -445,6 +445,7 @@
     <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
     <symbol id="i-mark-in" viewBox="0 0 24 24"><path d="M9 4H5v16h4M12 12h8M16 8l4 4-4 4"/></symbol>
     <symbol id="i-mark-out" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M12 12H4M8 8l-4 4 4 4"/></symbol>
   </defs></svg>`;
@@ -4047,10 +4048,11 @@
 
     const openAudioTrimPopup = (part, tr) => {
       const partLen = Math.max(0.5, part.end - part.start);
+      const effDur = tr.dur > 0 ? tr.dur : Math.max(partLen, 180);
       const draft = {
         volume: typeof tr.volume === "number" ? tr.volume : 100,
-        from: tr.from || 0,
-        to: tr.to || 0,
+        from: Math.max(0, Math.min(effDur - 0.5, tr.from || 0)),
+        to: tr.to > 0 ? Math.max(0.5, Math.min(effDur, tr.to)) : 0,
         offset: tr.offset || 0,
         fade_in: tr.fade_in != null ? tr.fade_in : 1,
         fade_out: tr.fade_out != null ? tr.fade_out : 2,
@@ -4058,30 +4060,67 @@
         loop: tr.loop !== false,
         lock: Boolean(tr.lock),
       };
+      let head = draft.from;
+      const fmtDec = (s) => {
+        const v = Math.max(0, s);
+        const m = Math.floor(v / 60);
+        const sec = (v % 60).toFixed(1).padStart(4, "0");
+        return `${m}:${sec}`;
+      };
       const volInp = el("input", { type: "range", min: "0", max: "150", step: "1", value: String(draft.volume) });
       const volOut = el("output", { text: `${Math.round(draft.volume)}%` });
       const fiInp = el("input", { type: "range", min: "0", max: String(Math.min(5, partLen)), step: "0.1", value: String(draft.fade_in) });
       const fiOut = el("output", { text: `${Number(draft.fade_in).toFixed(1)} s` });
       const foInp = el("input", { type: "range", min: "0", max: String(Math.min(5, partLen)), step: "0.1", value: String(draft.fade_out) });
       const foOut = el("output", { text: `${Number(draft.fade_out).toFixed(1)} s` });
-      const offInp = el("input", { type: "range", min: "0", max: String(Math.max(0, partLen - 0.5).toFixed(1)), step: "0.1", value: String(draft.offset) });
-      const offOut = el("output", { text: `${Number(draft.offset).toFixed(1)} s` });
+      const offMax = Math.max(5, Math.round(partLen));
+      const offInp = el("input", { type: "range", min: String(-offMax), max: String(offMax), step: "0.1", value: String(draft.offset) });
+      const offOut = el("output", { text: `${Number(draft.offset) > 0 ? "+" : ""}${Number(draft.offset).toFixed(1)} s` });
       const loopCb = el("input", { type: "checkbox", checked: draft.loop, onchange: (e) => { draft.loop = e.target.checked; } });
-      const lockCb = el("input", { type: "checkbox", checked: draft.lock, onchange: (e) => { draft.lock = e.target.checked; syncEd(); } });
-      const fromT = el("input", { type: "text", value: fmtMs(draft.from), "aria-label": "Track start", style: "width:76px;font-size:11px;padding:2px 5px" });
-      const toT = el("input", { type: "text", value: draft.to > 0 ? fmtMs(draft.to) : "", placeholder: "Full", "aria-label": "Track end", style: "width:76px;font-size:11px;padding:2px 5px" });
+      const lockCb = el("input", {
+        type: "checkbox",
+        checked: draft.lock,
+        onchange: (e) => {
+          draft.lock = e.target.checked;
+          if (draft.lock) {
+            const needSrc = Math.max(0.5, partLen - Math.max(0, draft.offset)) * draft.speed;
+            draft.to = Math.min(effDur, draft.from + needSrc);
+            if (draft.to - draft.from < 0.5) draft.from = Math.max(0, effDur - needSrc);
+          }
+          syncEd();
+        },
+      });
       const needB = el("b", { text: `${partLen.toFixed(1)} s` });
-      const clipB = el("b", { text: draft.to > draft.from ? `${((draft.to - draft.from) / draft.speed).toFixed(1)} s` : "Full" });
+      const edNow = el("div", { class: "rc-ed-now", text: fmtDec(head) });
+      const clipB = el("b", { text: `${(effDur / draft.speed).toFixed(1)} s` });
+
+      const wfWrap = el("div", { class: "rc-wf-wrap" });
+      const tgL = el("span", { class: "rc-wf-tg", text: fmtMMSS(draft.from) });
+      const tgR = el("span", { class: "rc-wf-tg", text: fmtMMSS(draft.to > 0 ? draft.to : effDur) });
+      const wfSel = el("div", { class: "rc-wf-sel" });
       const wfBars = el("div", { class: "rc-wf-bars" });
-      for (let i = 0; i < 48; i++) {
-        const h = 16 + Math.round(70 * Math.abs(Math.sin(i * 0.31) * Math.cos(i * 0.11) + 0.18 * Math.sin(i * 0.85)));
-        wfBars.appendChild(el("i", { class: i >= 4 && i <= 43 ? "on" : "", style: `height:${Math.min(95, h)}%` }));
+      const barCount = 60;
+      const barEls = [];
+      for (let i = 0; i < barCount; i++) {
+        const h = 18 + Math.round(72 * Math.abs(Math.sin(i * 0.27) * Math.cos(i * 0.09) + 0.16 * Math.sin(i * 0.81)));
+        const bar = el("i", { style: `height:${Math.min(94, h)}%` });
+        barEls.push(bar);
+        wfBars.appendChild(bar);
       }
+      const hL = el("div", { class: "rc-wf-h l", title: "Drag start" });
+      const hR = el("div", { class: "rc-wf-h r", title: "Drag end" });
+      const hHead = el("div", { class: "rc-wf-head", title: "Playhead" });
+      [tgL, tgR, wfSel, wfBars, hL, hR, hHead].forEach((n) => wfWrap.appendChild(n));
+
       const spBtns = [0.5, 1, 1.5, 2].map((sp) => el("button", {
         class: `rc-sp-btn${Math.abs(draft.speed - sp) < 0.01 ? " on" : ""}`,
         onclick: () => {
           draft.speed = sp;
           spBtns.forEach((b, bi) => b.classList.toggle("on", [0.5, 1, 1.5, 2][bi] === sp));
+          if (draft.lock) {
+            const needSrc = Math.max(0.5, partLen - Math.max(0, draft.offset)) * draft.speed;
+            draft.to = Math.min(effDur, draft.from + needSrc);
+          }
           syncEd();
         },
       }, `${sp}×`));
@@ -4092,22 +4131,96 @@
         const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
         inp.style.background = `linear-gradient(90deg, ${color} ${pct}%, var(--bd2) ${pct}%)`;
       };
+      const syncWf = () => {
+        const curTo = draft.to > draft.from ? draft.to : effDur;
+        const pL = (draft.from / effDur) * 100;
+        const pR = (curTo / effDur) * 100;
+        const pH = (Math.max(0, Math.min(effDur, head)) / effDur) * 100;
+        wfSel.style.left = `${pL}%`;
+        wfSel.style.right = `${100 - pR}%`;
+        hL.style.left = `${pL}%`;
+        hR.style.left = `${pR}%`;
+        hHead.style.left = `${pH}%`;
+        tgL.style.left = `${Math.max(6, Math.min(94, pL))}%`;
+        tgR.style.left = `${Math.max(6, Math.min(94, pR))}%`;
+        tgL.textContent = fmtMMSS(draft.from);
+        tgR.textContent = draft.to > 0 ? fmtMMSS(draft.to) : fmtMMSS(effDur);
+        barEls.forEach((b, i) => {
+          const bp = ((i + 0.5) / barCount) * 100;
+          b.classList.toggle("on", bp >= pL && bp <= pR);
+        });
+        edNow.textContent = fmtDec(head);
+      };
       const syncEd = () => {
         volOut.textContent = `${Math.round(draft.volume)}%`;
         fiOut.textContent = `${Number(draft.fade_in).toFixed(1)} s`;
         foOut.textContent = `${Number(draft.fade_out).toFixed(1)} s`;
-        offOut.textContent = `${Number(draft.offset).toFixed(1)} s`;
-        needB.textContent = `${Math.max(0.5, partLen - draft.offset).toFixed(1)} s`;
-        const effTo = draft.to > draft.from ? draft.to : 0;
-        clipB.textContent = effTo > 0 ? `${((effTo - draft.from) / draft.speed).toFixed(1)} s` : "Full";
-        fillTrack(volInp); fillTrack(fiInp); fillTrack(foInp); fillTrack(offInp);
+        const ov = Number(draft.offset);
+        offOut.textContent = ov === 0 ? "0 s" : `${ov > 0 ? "+" : ""}${ov.toFixed(1)} s`;
+        needB.textContent = `${Math.max(0.5, partLen - Math.max(0, ov)).toFixed(1)} s`;
+        const effTo = draft.to > draft.from ? draft.to : effDur;
+        clipB.textContent = `${((effTo - draft.from) / draft.speed).toFixed(1)} s`;
+        fillTrack(volInp); fillTrack(fiInp); fillTrack(foInp);
+        offInp.style.background = "var(--bd2)";
+        syncWf();
       };
+      const bindDrag = (handle, kind) => {
+        handle.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          handle.setPointerCapture(e.pointerId);
+          const onMove = (ev) => {
+            const r = wfWrap.getBoundingClientRect();
+            const frac = Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width)));
+            const t = frac * effDur;
+            const curTo = draft.to > draft.from ? draft.to : effDur;
+            const needSrc = Math.max(0.5, partLen - Math.max(0, draft.offset)) * draft.speed;
+            if (kind === "head") {
+              head = t;
+            } else if (kind === "l") {
+              if (draft.lock) {
+                const maxL = Math.max(0, effDur - needSrc);
+                draft.from = Math.max(0, Math.min(maxL, t));
+                draft.to = Math.min(effDur, draft.from + needSrc);
+              } else {
+                draft.from = Math.max(0, Math.min(curTo - 0.5, t));
+              }
+              head = draft.from;
+            } else if (kind === "r") {
+              if (draft.lock) {
+                draft.to = Math.min(effDur, Math.max(needSrc, t));
+                draft.from = Math.max(0, draft.to - needSrc);
+              } else {
+                draft.to = Math.min(effDur, Math.max(draft.from + 0.5, t));
+              }
+              head = draft.to;
+            }
+            syncEd();
+          };
+          const onUp = () => {
+            handle.removeEventListener("pointermove", onMove);
+            handle.removeEventListener("pointerup", onUp);
+            handle.removeEventListener("pointercancel", onUp);
+          };
+          handle.addEventListener("pointermove", onMove);
+          handle.addEventListener("pointerup", onUp);
+          handle.addEventListener("pointercancel", onUp);
+        });
+      };
+      bindDrag(hL, "l");
+      bindDrag(hR, "r");
+      bindDrag(hHead, "head");
+      wfWrap.addEventListener("pointerdown", (e) => {
+        if (e.target === hL || e.target === hR || e.target === hHead) return;
+        const r = wfWrap.getBoundingClientRect();
+        head = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))) * effDur;
+        syncWf();
+      });
+
       volInp.oninput = () => { draft.volume = Number(volInp.value); syncEd(); };
       fiInp.oninput = () => { draft.fade_in = Number(fiInp.value); syncEd(); };
       foInp.oninput = () => { draft.fade_out = Number(foInp.value); syncEd(); };
       offInp.oninput = () => { draft.offset = Number(offInp.value); syncEd(); };
-      fromT.onchange = () => { const p = parseMsTime(fromT.value); if (!isNaN(p)) draft.from = Math.max(0, p); syncEd(); };
-      toT.onchange = () => { const p = parseMsTime(toT.value); draft.to = (!isNaN(p) && p > draft.from) ? p : 0; syncEd(); };
       syncEd();
 
       popSheet.innerHTML = "";
@@ -4120,29 +4233,28 @@
           el("button", { class: "rc-sheet-x", "aria-label": "Close", title: "Close", onclick: closeOverlays }, svgEl("i-cx", "i s")),
         ]),
         el("div", { class: "rc-ed-meta" }, [
-          el("label", { title: "Lock song slice length to part duration" }, [lockCb, "Need ", needB]),
+          el("label", { title: "Lock song slice length to part duration" }, [lockCb, svgEl("i-lock", "i s"), "Need ", needB]),
+          edNow,
           el("span", {}, ["Clip ", clipB]),
         ]),
-        el("div", { class: "rc-wf-wrap" }, [
-          el("span", { class: "rc-wf-tg", style: "left:14%", text: fmtMMSS(draft.from) }),
-          el("span", { class: "rc-wf-tg", style: "left:86%", text: draft.to > 0 ? fmtMMSS(draft.to) : "End" }),
-          el("div", { class: "rc-wf-sel", style: "left:8%;right:8%" }),
-          wfBars,
-          el("div", { class: "rc-wf-h", style: "left:8%" }),
-          el("div", { class: "rc-wf-h", style: "left:92%" }),
-        ]),
+        wfWrap,
         el("div", { class: "rc-sl-row" }, [el("span", { text: "Volume" }), volInp, volOut]),
         el("div", { class: "rc-sl-row" }, [el("span", { text: "Fade in" }), fiInp, fiOut]),
         el("div", { class: "rc-sl-row" }, [el("span", { text: "Fade out" }), foInp, foOut]),
-        el("div", { class: "rc-sl-row" }, [el("span", { text: "Enter at" }), offInp, offOut]),
+        el("div", { class: "rc-sl-row" }, [
+          el("span", { text: "Enter at" }),
+          el("div", { class: "rc-sl-wrap" }, [offInp, el("i", { class: "rc-tk" })]),
+          offOut,
+        ]),
         el("div", { class: "rc-sl-row" }, [el("span", { text: "Speed" }), el("div", { class: "rc-seg-sm" }, spBtns), el("output", { text: "" })]),
         el("label", { style: "display:inline-flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer" }, [loopCb, "Repeat if song is shorter"]),
         el("div", { class: "rc-sheet-acts" }, [
           el("button", {
             onclick: () => {
               Object.assign(draft, { volume: 100, from: 0, to: 0, offset: 0, fade_in: 1, fade_out: 2, speed: 1, loop: true, lock: false });
+              head = 0;
               volInp.value = "100"; fiInp.value = "1"; foInp.value = "2"; offInp.value = "0";
-              fromT.value = "0:00.000"; toT.value = ""; loopCb.checked = true; lockCb.checked = false;
+              loopCb.checked = true; lockCb.checked = false;
               spBtns.forEach((b, bi) => b.classList.toggle("on", [0.5, 1, 1.5, 2][bi] === 1));
               syncEd();
             },
