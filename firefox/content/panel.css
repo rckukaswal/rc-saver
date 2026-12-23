@@ -525,6 +525,9 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+  position: sticky;
+  top: 0;
+  align-self: start;
 }
 #panel.rc-desktop .rc-home-side {
   background: var(--surf);
@@ -533,7 +536,21 @@
   padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+}
+#panel.rc-desktop .rc-home-side #progWrap {
+  margin-top: 2px;
+  margin-bottom: 0;
+}
+#panel.rc-desktop .rc-home-side #progWrap:has(#bar[style*="width:0%"]),
+#panel.rc-desktop .rc-home-side #progWrap:has(#bar[style*="width: 0%"]) {
+  display: none;
+}
+#panel.rc-desktop .rc-home-side .st-row {
+  margin-top: 0;
+}
+#panel.rc-desktop .rc-home-side #st {
+  margin: 0;
 }
 #panel.rc-desktop .rc-home-side .grid3 {
   display: grid;
@@ -581,6 +598,8 @@
   grid-row: 3;
   max-height: none;
   aspect-ratio: 16 / 9;
+  position: sticky;
+  top: 0;
 }
 #panel.rc-desktop .rc-conv > .rc-clips-bar {
   grid-column: 1;
