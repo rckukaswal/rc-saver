@@ -531,22 +531,31 @@
           overflow: hidden !important;
         }
         ytd-masthead ytd-searchbox,
+        ytd-masthead yt-searchbox,
+        ytd-masthead .ytSearchboxComponentHost,
         ytd-masthead #search-form.ytd-searchbox {
           flex: 1 1 auto !important;
           min-width: 0 !important;
           max-width: 100% !important;
+          width: 100% !important;
+        }
+        ytd-masthead #center.ytd-masthead {
+          flex: 1 1 120px !important;
+          min-width: 0 !important;
+          max-width: 100% !important;
+          margin: 0 6px !important;
+          overflow: hidden !important;
         }
         ytd-app[guide-persistent-and-visible] tp-yt-app-drawer#guide,
         tp-yt-app-drawer#guide {
           ${isRight ? "left: 0 !important;" : "left: var(--rc-split-w) !important;"}
         }
         ytd-watch-flexy #columns.ytd-watch-flexy {
-          flex-wrap: wrap !important;
           max-width: 100% !important;
           min-width: 0 !important;
+          box-sizing: border-box !important;
         }
         ytd-watch-flexy #primary.ytd-watch-flexy {
-          flex: 1 1 100% !important;
           max-width: 100% !important;
           min-width: 0 !important;
           margin-left: 0 !important;
@@ -555,13 +564,21 @@
         }
         ytd-watch-flexy #player-container-outer.ytd-watch-flexy,
         ytd-watch-flexy #player.ytd-watch-flexy,
-        ytd-watch-flexy #ytd-player {
+        ytd-watch-flexy #ytd-player,
+        ytd-watch-flexy .html5-video-player,
+        ytd-watch-flexy .html5-video-container {
           max-width: 100% !important;
           min-width: 0 !important;
+          box-sizing: border-box !important;
+        }
+        ytd-watch-flexy video.html5-main-video {
+          max-width: 100% !important;
+          width: 100% !important;
+          height: 100% !important;
+          left: 0 !important;
+          object-fit: contain !important;
         }
         ytd-watch-flexy #secondary.ytd-watch-flexy {
-          flex: 1 1 100% !important;
-          width: 100% !important;
           max-width: 100% !important;
           min-width: 0 !important;
           padding-right: 12px !important;
