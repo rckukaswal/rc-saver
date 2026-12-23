@@ -493,6 +493,7 @@
     },
   }, [
     el("img", { src: chrome.runtime.getURL("icons/icon-48.png"), alt: "RC Saver" }),
+    el("span", { class: "c-lbl", text: "RC Saver" }),
     el("span", { id: "rc-ctab-badge", class: "c-badge", hidden: true, text: "0" }),
   ]);
   const getPanelWidthCss = () => {
@@ -3230,10 +3231,7 @@
         if (!allowedQ.some((q) => q.value === state.quality)) state.quality = "best";
         render();
       },
-    }, [
-      el("optgroup", { label: "Video" }, FORMAT_OPTIONS.video.map((o) => el("option", { value: o.value, selected: state.format === o.value, text: o.label }))),
-      el("optgroup", { label: "Audio only" }, FORMAT_OPTIONS.audio.map((o) => el("option", { value: o.value, selected: state.format === o.value, text: o.label }))),
-    ]);
+    }, (FORMAT_OPTIONS[kind] || FORMAT_OPTIONS.video).map((o) => el("option", { value: o.value, selected: state.format === o.value, text: o.label })));
 
     const qSelect = el("select", {
       id: "rc-q",
