@@ -3081,6 +3081,21 @@
     ]) : null;
 
     // Format / Quality / Save-to selects
+    const typeSelect = el("select", {
+      id: "rc-type",
+      onchange: (e) => {
+        const nextKind = e.target.value;
+        const list = FORMAT_OPTIONS[nextKind] || FORMAT_OPTIONS.video;
+        state.format = list[0].value;
+        const allowedQ = QUALITY_OPTIONS[nextKind] || QUALITY_OPTIONS.video;
+        if (!allowedQ.some((q) => q.value === state.quality)) state.quality = "best";
+        render();
+      },
+    }, [
+      el("option", { value: "video", selected: kind === "video", text: "Video" }),
+      el("option", { value: "audio", selected: kind === "audio", text: "Audio" }),
+    ]);
+
     const fmtSelect = el("select", {
       id: "rc-f",
       onchange: (e) => {
@@ -3122,11 +3137,16 @@
 
     return el("div", { class: "bd" }, [
       cbBanner,
-      urlRow,
-      srcNote,
-      detectedChooser,
+      showEmpty ? urlRow : null,
+      showEmpty ? srcNote : null,
+      showEmpty ? detectedChooser : null,
       showEmpty ? renderSupportedSites() : el("div", { class: "rc-home-grid" }, [
-        state.playlistOpen ? renderPlaylistCard() : renderSingleCard(),
+        el("div", { class: "rc-home-left" }, [
+          urlRow,
+          srcNote,
+          detectedChooser,
+          state.playlistOpen ? renderPlaylistCard() : renderSingleCard(),
+        ]),
         el("div", { class: "rc-home-side" }, [
           el("p", { class: "rc-home-ttl-lbl", text: "Download settings" }),
           el("div", { class: "rc-home-desk-ttl" }, [
@@ -3142,9 +3162,10 @@
             }),
           ]),
           state.mediaType !== "wa" ? el("div", { class: "grid3" }, [
+            el("div", {}, [el("label", { class: "t", for: "rc-type", text: "Type" }), typeSelect]),
             el("div", {}, [el("label", { class: "t", for: "rc-f", text: "Format" }), fmtSelect]),
-            el("div", {}, [el("label", { class: "t", for: "rc-q", text: "Quality" }), qSelect]),
-            el("div", {}, [el("label", { class: "t", for: "rc-d", text: "Save to" }), dSelect]),
+            el("div", { class: "span2" }, [el("label", { class: "t", for: "rc-q", text: "Quality" }), qSelect]),
+            el("div", { class: "span2" }, [el("label", { class: "t", for: "rc-d", text: "Save to" }), dSelect]),
           ]) : null,
           state.mediaType !== "wa" && state.mediaType !== "file" ? el("div", { class: "opts" }, [
             el("label", {}, [el("input", { type: "checkbox", checked: state.subtitles, onchange: (e) => { state.subtitles = e.target.checked; } }), "Subtitles"]),

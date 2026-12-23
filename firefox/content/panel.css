@@ -453,9 +453,16 @@
 #panel.rc-desktop .rc-home-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
-  gap: 18px;
+  column-gap: 18px;
+  row-gap: 10px;
   align-items: start;
-  margin-top: 10px;
+  margin-top: 0;
+}
+#panel.rc-desktop .rc-home-left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 #panel.rc-desktop .rc-home-side {
   background: var(--surf);
@@ -472,7 +479,7 @@
   gap: 8px;
   margin-top: 0;
 }
-#panel.rc-desktop .rc-home-side .grid3 > div:last-child {
+#panel.rc-desktop .rc-home-side .grid3 > div.span2 {
   grid-column: 1 / -1;
 }
 #panel.rc-desktop .bd {
