@@ -479,6 +479,7 @@
     }
     return "400px";
   };
+  let splitStyleEl = null;
   const applyPanelSize = (liveDragging = false) => {
     if (STANDALONE) return;
     const wStr = getPanelWidthCss();
@@ -487,12 +488,46 @@
     panel.classList.toggle("split", doSplit);
     const rootEl = document.documentElement;
     if (doSplit) {
-      rootEl.style.transition = liveDragging ? "none" : "margin 0.15s ease";
-      rootEl.style.marginRight = state.pos === "right" ? `calc(${wStr} + 16px)` : "";
-      rootEl.style.marginLeft = state.pos === "left" ? `calc(${wStr} + 16px)` : "";
+      const gapCss = `calc(${wStr} + 16px)`;
+      const isRight = state.pos === "right";
+      rootEl.style.setProperty("--rc-split-w", gapCss);
+      if (!splitStyleEl) {
+        splitStyleEl = document.createElement("style");
+        splitStyleEl.id = "rc-saver-split-style";
+        (document.head || rootEl).appendChild(splitStyleEl);
+      }
+      splitStyleEl.textContent = `
+        html {
+          width: calc(100% - var(--rc-split-w)) !important;
+          margin-${isRight ? "right" : "left"}: var(--rc-split-w) !important;
+          margin-${isRight ? "left" : "right"}: 0 !important;
+          overflow-x: hidden !important;
+          box-sizing: border-box !important;
+        }
+        #masthead-container.ytd-app,
+        ytd-masthead {
+          width: calc(100% - var(--rc-split-w)) !important;
+          ${isRight ? "left: 0 !important; right: auto !important;" : "left: var(--rc-split-w) !important; right: 0 !important;"}
+        }
+        ytd-app[guide-persistent-and-visible] tp-yt-app-drawer#guide,
+        tp-yt-app-drawer#guide {
+          ${isRight ? "left: 0 !important;" : "left: var(--rc-split-w) !important;"}
+        }
+      `;
+      if (!liveDragging) {
+        try { window.dispatchEvent(new Event("resize")); } catch {}
+      }
     } else {
+      if (splitStyleEl) {
+        splitStyleEl.remove();
+        splitStyleEl = null;
+      }
+      rootEl.style.removeProperty("--rc-split-w");
       rootEl.style.marginRight = "";
       rootEl.style.marginLeft = "";
+      if (!liveDragging) {
+        try { window.dispatchEvent(new Event("resize")); } catch {}
+      }
     }
   };
   const resizeEdge = el("div", {
