@@ -275,6 +275,8 @@
     defaultFolderId: "downloads",
     theme: "", // "" system | light | dark
     pos: "right", // left | right | popup
+    panelSize: "compact", // compact | wide | half | custom
+    panelWidth: 400,
     view: "main", // main | settings | history
     settingsPage: null, // null | updates | appearance | maintenance | help | about
     url: "",
@@ -466,6 +468,55 @@
 
   const backdrop = el("div", { id: "backdrop", onclick: () => setOpen(false) });
   const panel = el("div", { id: "panel", class: STANDALONE ? "standalone" : state.pos, role: "dialog", "aria-label": "RC Saver" });
+  const applyPanelSize = () => {
+    if (STANDALONE) return;
+    if (state.panelSize === "wide") {
+      panel.style.width = "560px";
+    } else if (state.panelSize === "half") {
+      panel.style.width = "50vw";
+    } else if (state.panelSize === "custom" && state.panelWidth > 0) {
+      const maxW = Math.max(400, Math.round(window.innerWidth * 0.55));
+      panel.style.width = `${Math.max(380, Math.min(maxW, state.panelWidth))}px`;
+    } else {
+      panel.style.width = "400px";
+    }
+  };
+  const resizeEdge = el("div", {
+    class: "rc-resize-edge",
+    title: "Drag to resize (double-click to toggle Half / Compact)",
+  });
+  resizeEdge.addEventListener("dblclick", () => {
+    state.panelSize = state.panelSize === "half" ? "compact" : "half";
+    applyPanelSize();
+    savePref({ rc_panel_size: state.panelSize });
+    if (state.view === "settings" && state.settingsPage === "appearance") render();
+  });
+  resizeEdge.addEventListener("pointerdown", (e) => {
+    if (STANDALONE || state.pos === "popup") return;
+    e.preventDefault();
+    e.stopPropagation();
+    resizeEdge.setPointerCapture(e.pointerId);
+    resizeEdge.classList.add("dragging");
+    const onMove = (ev) => {
+      const maxW = Math.max(400, Math.round(window.innerWidth * 0.55));
+      const rawW = state.pos === "left" ? ev.clientX - 14 : window.innerWidth - ev.clientX - 14;
+      const w = Math.round(Math.max(380, Math.min(maxW, rawW)));
+      state.panelSize = "custom";
+      state.panelWidth = w;
+      panel.style.width = `${w}px`;
+    };
+    const onUp = () => {
+      resizeEdge.classList.remove("dragging");
+      resizeEdge.removeEventListener("pointermove", onMove);
+      resizeEdge.removeEventListener("pointerup", onUp);
+      resizeEdge.removeEventListener("pointercancel", onUp);
+      savePref({ rc_panel_size: "custom", rc_panel_width: state.panelWidth });
+      if (state.view === "settings" && state.settingsPage === "appearance") render();
+    };
+    resizeEdge.addEventListener("pointermove", onMove);
+    resizeEdge.addEventListener("pointerup", onUp);
+    resizeEdge.addEventListener("pointercancel", onUp);
+  });
   if (!state.open) panel.hidden = true;
   const viewRoot = el("div", { id: "rc-view-root", style: "display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden" });
   const toastEl = el("div", { id: "rc-toast", class: "rc-toast", role: "status", "aria-live": "polite", hidden: true });
@@ -5964,6 +6015,20 @@
             },
           }, [svgEl(ic, "i"), label]))),
           el("p", { class: "help", text: "Dock RC Saver to the left or right of the page, or open it as a centered popup." }),
+          el("p", { class: "sh", style: "margin-top:14px", text: "Panel width" }),
+          el("div", { class: "seg", role: "group", "aria-label": "Panel width" }, [
+            ["compact", "Compact"], ["wide", "Wide"], ["half", "Half"],
+          ].map(([sz, label]) => el("button", {
+            class: state.panelSize === sz ? "on" : "",
+            "aria-pressed": state.panelSize === sz ? "true" : "false",
+            onclick: () => {
+              state.panelSize = sz;
+              applyPanelSize();
+              savePref({ rc_panel_size: sz });
+              render();
+            },
+          }, label))),
+          el("p", { class: "help", text: "Choose Compact (400px), Wide (560px), or Half screen. You can also drag the inner edge of the panel." }),
         ]) : null,
         el("div", { style: "margin-top:18px" }, [
           el("p", { class: "sh", text: "Notifications" }),
@@ -6142,6 +6207,8 @@
     stopMirrorLoop();
     viewRoot.innerHTML = "";
     panel.className = STANDALONE ? "standalone" : state.pos;
+    applyPanelSize();
+    panel.appendChild(resizeEdge);
     panel.hidden = !state.open;
     backdrop.classList.toggle("show", !STANDALONE && state.open && state.pos === "popup");
 
@@ -6272,10 +6339,13 @@
 
   // Load saved preferences & boot
   (async () => {
-    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
+    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_panel_size", "rc_panel_width", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
     if (prefs.ok && prefs.data) {
       applyTheme(prefs.data.rc_theme || "");
       if (prefs.data.rc_pos) state.pos = prefs.data.rc_pos;
+      if (prefs.data.rc_panel_size) state.panelSize = prefs.data.rc_panel_size;
+      if (typeof prefs.data.rc_panel_width === "number" && prefs.data.rc_panel_width >= 380) state.panelWidth = prefs.data.rc_panel_width;
+      applyPanelSize();
       if (prefs.data.rc_parallel) state.parallelCount = Math.max(1, Math.min(6, Number(prefs.data.rc_parallel) || 4));
       if (typeof prefs.data.rc_split_convert === "boolean") state.splitConvert = prefs.data.rc_split_convert;
       if (typeof prefs.data.rc_notify === "boolean") state.desktopNotify = prefs.data.rc_notify;

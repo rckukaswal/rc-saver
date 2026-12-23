@@ -166,6 +166,35 @@
 #panel[hidden] {
   display: none !important;
 }
+.rc-resize-edge {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  width: 7px;
+  cursor: ew-resize;
+  z-index: 20;
+  touch-action: none;
+}
+#panel.right .rc-resize-edge { left: 0; }
+#panel.left .rc-resize-edge { right: 0; }
+#panel.popup .rc-resize-edge,
+#panel.standalone .rc-resize-edge { display: none; }
+.rc-resize-edge::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 44px;
+  border-radius: 99px;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  transition: background 0.15s ease;
+}
+.rc-resize-edge:hover::after,
+.rc-resize-edge.dragging::after {
+  background: var(--bd2);
+}
 
 @keyframes rcIn {
   from { opacity: 0; transform: translateY(-6px); }
