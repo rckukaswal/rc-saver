@@ -1347,7 +1347,9 @@
   }
 
   async function startDownload() {
-    if (state.downloading) return;
+    const isQueueAdd = state.downloading && !state.playlistOpen && state.mediaType !== "wa"
+      && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && j.url !== state.url);
+    if (state.downloading && !isQueueAdd) return;
 
     // Special path: WhatsApp Web blob status capture inside tab context
     if (state.mediaType === "wa") {
@@ -1401,11 +1403,16 @@
     }
 
     // Single download or local file
+    const ytLive = readYouTubeLiveMeta();
+    const infoTitle = (state.info && state.info.title && !/^youtube$/i.test(state.info.title.trim())) ? state.info.title : "";
+    const preferLive = Boolean(ytLive.title && (state.isRadioMix || !infoTitle || /^Mix\s*-\s*/i.test(infoTitle)));
+    const dlTitle = (state.localFile && state.localFile.name) || (preferLive ? ytLive.title : (infoTitle || ytLive.title)) || state.platform || "Video";
     await runSingleDownload({
       url: state.localFile ? undefined : state.url,
       file_id: state.localFile ? state.localFile.file_id : undefined,
-      title: (state.localFile && state.localFile.name) || (state.info && state.info.title) || state.platform || "Video",
+      title: dlTitle,
     });
+    if (isQueueAdd) showToast(`Added to queue (${queueCounts().active} active)`, "ok", 2200);
   }
 
   function formatProgressLine(d, fallbackPct) {
