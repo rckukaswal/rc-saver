@@ -1962,60 +1962,68 @@
     const setDis = state.helperStatus === "not_found" || state.helperStatus === "wait" || state.helperStatus === "setup";
     const qc = queueCounts();
     const logo = el("img", { src: chrome.runtime.getURL("icons/icon-48.png"), alt: "RC Saver", class: "logo" });
+    const goHome = () => {
+      closeOverlays();
+      cleanupConvMedia();
+      state.selectedIds.clear();
+      state.view = "main";
+      render();
+    };
+    const goQueue = async () => {
+      closeOverlays();
+      cleanupConvMedia();
+      state.selectedIds.clear();
+      state.view = state.view === "queue" ? "main" : "queue";
+      if (state.view === "queue") {
+        await refreshHistoryState();
+        checkMissingFiles();
+      }
+      render();
+    };
+    const goConv = () => {
+      closeOverlays();
+      if (state.view === "convert") {
+        cleanupConvMedia();
+        state.view = "main";
+      } else {
+        state.selectedIds.clear();
+        state.view = "convert";
+      }
+      render();
+    };
     return el("div", { class: "hd" }, [
       el("div", { class: "brand-wrap" }, [
         el("div", { class: "brand" }, [logo, "RC Saver"]),
         el("span", { class: `pill ${pCls}`, text: pText, title: pCls === "ok" ? "Helper connected" : pText, role: "status", "aria-live": "polite" }),
       ]),
+      el("div", { class: "hd-tabs", role: "tablist", "aria-label": "Views" }, [
+        el("button", { class: `hd-tab ${state.view === "main" ? "on" : ""}`, onclick: goHome }, "Home"),
+        el("button", { class: `hd-tab ${state.view === "queue" ? "on" : ""}`, onclick: () => { if (state.view !== "queue") goQueue(); } }, qc.active > 0 ? `Downloads (${qc.active})` : "Downloads"),
+        el("button", { class: `hd-tab ${state.view === "convert" ? "on" : ""}`, disabled: setDis, onclick: () => { if (state.view !== "convert") goConv(); } }, "Converter"),
+      ]),
       el("div", { class: "hd-acts" }, [
         el("button", {
-          class: `ic ${state.view === "main" ? "on" : ""}`,
+          class: `ic hd-nav-ic ${state.view === "main" ? "on" : ""}`,
           "aria-label": "Home",
           title: "Home",
-          onclick: () => {
-            closeOverlays();
-            cleanupConvMedia();
-            state.selectedIds.clear();
-            state.view = "main";
-            render();
-          },
+          onclick: goHome,
         }, svgEl("i-home")),
-        el("span", { class: "ic-badge-wrap" }, [
+        el("span", { class: "ic-badge-wrap hd-nav-ic" }, [
           el("button", {
             class: `ic ${state.view === "queue" ? "on" : ""}`,
             "aria-label": "Downloads queue",
             title: "Downloads queue",
-            onclick: async () => {
-              closeOverlays();
-              cleanupConvMedia();
-              state.selectedIds.clear();
-              state.view = state.view === "queue" ? "main" : "queue";
-              if (state.view === "queue") {
-                await refreshHistoryState();
-                checkMissingFiles();
-              }
-              render();
-            },
+            onclick: goQueue,
           }, svgEl("i-dl")),
           el("span", { id: "rc-qbadge", class: "qbadge", text: String(qc.active), hidden: qc.active === 0 }),
         ]),
         el("button", {
-          class: `ic ${state.view === "convert" ? "on" : ""}`,
+          class: `ic hd-nav-ic ${state.view === "convert" ? "on" : ""}`,
           "aria-label": "Converter",
           title: "Trim & Convert",
           "aria-disabled": setDis ? "true" : undefined,
           disabled: setDis,
-          onclick: () => {
-            closeOverlays();
-            if (state.view === "convert") {
-              cleanupConvMedia();
-              state.view = "main";
-            } else {
-              state.selectedIds.clear();
-              state.view = "convert";
-            }
-            render();
-          },
+          onclick: goConv,
         }, svgEl("i-cut")),
         el("button", {
           class: `ic ${state.view === "settings" ? "on" : ""}`,
