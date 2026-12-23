@@ -253,27 +253,7 @@ async function togglePanelOnTab(tab) {
   }
 }
 
-let cachedPanelPos = "right";
-chrome.storage.local.get("rc_pos", (res) => {
-  if (res && res.rc_pos) cachedPanelPos = res.rc_pos;
-});
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.rc_pos && changes.rc_pos.newValue) {
-    cachedPanelPos = changes.rc_pos.newValue;
-  }
-});
-
 chrome.action.onClicked.addListener((tab) => {
-  if (cachedPanelPos !== "popup") {
-    if (typeof browser !== "undefined" && browser.sidebarAction && typeof browser.sidebarAction.toggle === "function") {
-      browser.sidebarAction.toggle();
-      return;
-    }
-    if (chrome.sidePanel && typeof chrome.sidePanel.open === "function" && tab && tab.windowId) {
-      chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => togglePanelOnTab(tab));
-      return;
-    }
-  }
   togglePanelOnTab(tab);
 });
 
