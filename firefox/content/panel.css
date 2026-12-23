@@ -361,11 +361,11 @@
   max-width: 1080px;
   margin-left: auto;
   margin-right: auto;
-  padding: 16px 22px 22px;
+  padding: 14px 20px 18px;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(290px, 0.9fr);
-  column-gap: 20px;
+  grid-template-columns: minmax(0, 1.38fr) minmax(320px, 0.92fr);
+  column-gap: 18px;
   row-gap: 10px;
   align-items: start;
 }
@@ -377,6 +377,7 @@
   grid-column: 1;
   grid-row: 3;
   max-height: none;
+  aspect-ratio: 16 / 9;
 }
 #panel.rc-desktop .rc-conv > .rc-clips-bar {
   grid-column: 1;
@@ -386,10 +387,22 @@
   grid-column: 2;
   grid-row: 3;
   margin-top: 0;
+  padding: 12px;
+  border-radius: 12px;
+}
+#panel.rc-desktop .rc-ed-bar {
+  flex-wrap: wrap;
+  gap: 6px;
 }
 #panel.rc-desktop .rc-conv > .rc-three {
   grid-column: 2;
   grid-row: 4;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+#panel.rc-desktop .rc-conv > .rc-three > .rc-col:last-child {
+  grid-column: 1 / -1;
 }
 #panel.rc-desktop .rc-conv > .rc-conv-err {
   grid-column: 2;

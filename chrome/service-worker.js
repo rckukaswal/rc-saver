@@ -278,8 +278,8 @@ chrome.action.onClicked.addListener((tab) => {
     chrome.windows.create({
       url: chrome.runtime.getURL("pages/standalone.html"),
       type: "popup",
-      width: 440,
-      height: 700,
+      width: 1040,
+      height: 640,
     });
     return;
   }
