@@ -280,6 +280,7 @@
     panelWidth: 400,
     panelHeight: 610, // 0 = auto/default (610px) or custom px or -1 = full height
     panelHeightPct: 100, // 50..100 when panelSize === "custom"
+    layoutMode: "auto", // auto | mobile | desktop
     displayMode: "overlay", // overlay | sidebar | window
     splitSafeSites: false,
     view: "main", // main | settings | history
@@ -483,7 +484,12 @@
     return "400px";
   };
   const isYouTubeHost = () => /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i.test(location.hostname || "");
+  const applyLayoutClass = () => {
+    panel.classList.toggle("rc-desktop", state.layoutMode === "desktop");
+    panel.classList.toggle("rc-mobile", state.layoutMode === "mobile");
+  };
   const applyPanelSize = () => {
+    applyLayoutClass();
     if (STANDALONE) return;
     const wStr = getPanelWidthCss();
     panel.style.width = wStr;
@@ -6102,6 +6108,22 @@
                 el("option", { value: "dark", selected: state.theme === "dark", text: "Dark" }),
               ]),
             ]),
+            el("div", { class: "rc-set-row" }, [
+              el("span", { text: "Layout" }),
+              el("select", {
+                "aria-label": "Layout",
+                onchange: (e) => {
+                  state.layoutMode = e.target.value;
+                  applyLayoutClass();
+                  savePref({ rc_layout_mode: state.layoutMode });
+                  render();
+                },
+              }, [
+                el("option", { value: "auto", selected: state.layoutMode === "auto", text: "Auto" }),
+                el("option", { value: "mobile", selected: state.layoutMode === "mobile", text: "Mobile (1-column)" }),
+                el("option", { value: "desktop", selected: state.layoutMode === "desktop", text: "Desktop (2-column)" }),
+              ]),
+            ]),
           ]),
         ]),
         el("div", { class: "rc-set-grp" }, [
@@ -6507,9 +6529,12 @@
 
   // Load saved preferences & boot
   (async () => {
-    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_panel_size", "rc_panel_width", "rc_panel_height", "rc_panel_height_pct", "rc_display_mode", "rc_split_safe", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
+    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_layout_mode", "rc_pos", "rc_panel_size", "rc_panel_width", "rc_panel_height", "rc_panel_height_pct", "rc_display_mode", "rc_split_safe", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
     if (prefs.ok && prefs.data) {
       applyTheme(prefs.data.rc_theme || "");
+      if (prefs.data.rc_layout_mode === "auto" || prefs.data.rc_layout_mode === "mobile" || prefs.data.rc_layout_mode === "desktop") {
+        state.layoutMode = prefs.data.rc_layout_mode;
+      }
       if (prefs.data.rc_pos) state.pos = prefs.data.rc_pos;
       if (prefs.data.rc_panel_size) state.panelSize = prefs.data.rc_panel_size;
       if (typeof prefs.data.rc_panel_width === "number" && prefs.data.rc_panel_width >= 380) state.panelWidth = prefs.data.rc_panel_width;
