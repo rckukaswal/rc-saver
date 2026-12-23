@@ -4623,6 +4623,13 @@
       ].forEach((n) => popSheet.appendChild(n));
       popSheet.hidden = false;
       requestAnimationFrame(() => syncWf());
+      if (typeof ResizeObserver === "function") {
+        const ro = new ResizeObserver(() => {
+          if (popSheet.hidden) { ro.disconnect(); return; }
+          syncWf();
+        });
+        ro.observe(wfWrap);
+      }
       if (!tr._peaks) {
         const cEntry = tr.name ? findCachedMedia(tr.name) : null;
         if (cEntry && cEntry.file) {

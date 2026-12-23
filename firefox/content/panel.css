@@ -133,6 +133,8 @@
   border-radius: 16px;
   box-shadow: var(--sh);
   overflow: hidden;
+  container-type: inline-size;
+  container-name: rc-panel;
   font: 14px/1.42 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   animation: rcIn 0.16s ease-out;
 }
@@ -287,6 +289,67 @@
   margin: 0;
   accent-color: var(--acc);
   cursor: pointer;
+}
+
+/* Whole-app responsive Wide / Desktop mode (panel >= 520px) */
+@container rc-panel (min-width: 520px) {
+  .bd {
+    padding: 16px 22px 20px;
+  }
+  .bd > .rc-set-grp,
+  .bd > .nav,
+  .bd > .card,
+  .bd > .rc-conv {
+    width: 100%;
+    max-width: 680px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .rc-conv .rc-pl {
+    max-height: 360px;
+  }
+  .rc-sheet {
+    left: 50%;
+    right: auto;
+    width: min(500px, calc(100% - 32px));
+    transform: translateX(-50%);
+    bottom: 18px;
+  }
+  .rc-set-row select,
+  .rc-set-row input[type="number"] {
+    width: 176px;
+  }
+  .rc-ed-list {
+    max-height: 180px;
+  }
+  .rc-wf-wrap {
+    height: 104px;
+  }
+  .rc-conv-acts {
+    justify-content: flex-end;
+  }
+  .rc-conv-acts button.pri,
+  .rc-conv-acts button.sec {
+    min-width: 120px;
+  }
+}
+
+@container rc-panel (min-width: 720px) {
+  .bd {
+    padding: 18px 28px 24px;
+  }
+  .bd > .rc-set-grp,
+  .bd > .nav,
+  .bd > .card,
+  .bd > .rc-conv {
+    max-width: 820px;
+  }
+  .rc-sheet {
+    width: min(560px, calc(100% - 40px));
+  }
+  .rc-wf-wrap {
+    height: 116px;
+  }
 }
 
 @keyframes rcIn {
