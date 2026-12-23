@@ -3530,12 +3530,31 @@
         srcText.title = fileName;
       }
     };
+    const MAX_PEAK_DECODE_BYTES = 120 * 1024 * 1024;
+    const sessionMedia = new Map();
+    const mediaKey = (name) => String(name || "").split(/[\\/]/).pop().trim().toLowerCase();
+    const cacheMediaFile = (f) => {
+      if (!f || !f.name) return null;
+      const k = mediaKey(f.name);
+      if (!k) return null;
+      const prev = sessionMedia.get(k);
+      if (prev && prev.file && prev.file.size === f.size && prev.file.lastModified === f.lastModified && prev.url) {
+        return prev;
+      }
+      if (prev && prev.url && prev.url.startsWith("blob:") && prev.url !== state.activeBlobUrl) {
+        try { URL.revokeObjectURL(prev.url); } catch {}
+      }
+      const entry = { name: f.name, size: f.size || 0, file: f, url: URL.createObjectURL(f), dur: 0, peaks: null };
+      sessionMedia.set(k, entry);
+      return entry;
+    };
+    const findCachedMedia = (name) => sessionMedia.get(mediaKey(name)) || null;
     const loadLocalFileObj = (f, label = "Loading local file...") => {
       if (!f) return;
       localChosen = true;
       clearStreamTimer();
-      if (state.activeBlobUrl) { try { URL.revokeObjectURL(state.activeBlobUrl); } catch {} }
-      state.activeBlobUrl = URL.createObjectURL(f);
+      const entry = cacheMediaFile(f);
+      state.activeBlobUrl = entry ? entry.url : URL.createObjectURL(f);
       phStatus.textContent = label;
       vid.src = state.activeBlobUrl;
       vid.load();
@@ -3989,13 +4008,17 @@
     player.addEventListener("drop", (e) => {
       e.preventDefault();
       player.classList.remove("dragover");
-      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (!f) return;
-      if (!isMediaFileObj(f)) {
+      const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter(isMediaFileObj);
+      if (!files.length) {
         showToast("Drop a video or audio file", "info");
         return;
       }
-      loadLocalFileObj(f);
+      files.forEach((f) => cacheMediaFile(f));
+      const mainFile = files.find((f) => /^video\//i.test(f.type) || /\.(mp4|mkv|webm|mov|avi|m4v)$/i.test(f.name)) || files[0];
+      loadLocalFileObj(mainFile);
+      if (files.length > 1) {
+        showToast(`Loaded ${mainFile.name} + ${files.length - 1} more ready for preview`, "ok");
+      }
     });
 
     const convClips = [];
@@ -4048,6 +4071,14 @@
 
     const openAudioTrimPopup = (part, tr) => {
       const partLen = Math.max(0.5, part.end - part.start);
+      if (!tr._fileUrl && tr.name) {
+        const cached = findCachedMedia(tr.name);
+        if (cached) {
+          tr._fileUrl = cached.url;
+          if (!tr.dur && cached.dur > 0) tr.dur = cached.dur;
+          if (!tr._peaks && cached.peaks) tr._peaks = cached.peaks;
+        }
+      }
       let effDur = tr.dur > 0 ? tr.dur : Math.max(partLen, 180);
       const draft = {
         volume: typeof tr.volume === "number" ? tr.volume : 100,
@@ -4140,6 +4171,7 @@
         syncWf();
       };
       const decodePeaksFromFile = async (file) => {
+        if (!file || file.size > MAX_PEAK_DECODE_BYTES) return;
         try {
           const AC = window.AudioContext || window.webkitAudioContext;
           if (!AC) return;
@@ -4185,11 +4217,22 @@
       };
       const attachAudioFile = (file) => {
         if (!file) return;
-        if (tr._fileUrl && tr._fileUrl.startsWith("blob:")) {
-          try { URL.revokeObjectURL(tr._fileUrl); } catch {}
+        const entry = cacheMediaFile(file);
+        if (!entry) return;
+        tr._fileUrl = entry.url;
+        if (entry.dur > 0 && !tr.dur) {
+          tr.dur = entry.dur;
+          effDur = entry.dur;
+          syncEd();
         }
-        tr._fileUrl = URL.createObjectURL(file);
-        decodePeaksFromFile(file);
+        if (entry.peaks && entry.peaks.length === barCount) {
+          applyRealPeaks(entry.peaks);
+        } else {
+          decodePeaksFromFile(file).then(() => {
+            entry.dur = tr.dur || entry.dur;
+            entry.peaks = tr._peaks || entry.peaks;
+          });
+        }
       };
       let pvAudio = null;
       let pvRaf = 0;
@@ -4740,7 +4783,22 @@
                     },
                   }, [svgEl("i-edit", "i s"), "Rename"]));
                   popMenu.appendChild(el("hr"));
-                  popMenu.appendChild(el("button", { class: "danger", onclick: () => { closeOverlays(); part.audio_tracks.splice(ti, 1); renderEditorCard(); renderMarks(); renderClipsBar(); } }, [svgEl("i-trash", "i s"), "Delete"]));
+                  popMenu.appendChild(el("button", {
+                    class: "danger",
+                    onclick: () => {
+                      closeOverlays();
+                      const [removed] = part.audio_tracks.splice(ti, 1);
+                      if (removed && removed._fileUrl && removed._fileUrl.startsWith("blob:")) {
+                        const stillUsed = convClips.some((p) => (p.audio_tracks || []).some((t) => t._fileUrl === removed._fileUrl))
+                          || removed._fileUrl === state.activeBlobUrl
+                          || Array.from(sessionMedia.values()).some((m) => m.url === removed._fileUrl);
+                        if (!stillUsed) { try { URL.revokeObjectURL(removed._fileUrl); } catch {} }
+                      }
+                      renderEditorCard();
+                      renderMarks();
+                      renderClipsBar();
+                    },
+                  }, [svgEl("i-trash", "i s"), "Delete"]));
                   popMenu.hidden = false;
                   const pRect = panel.getBoundingClientRect();
                   const bRect = ev.currentTarget.getBoundingClientRect();
@@ -4757,10 +4815,15 @@
           onclick: async () => {
             const r = await helperCmd("choose_file");
             if (!r.ok || !r.data || !r.data.file_id) return;
+            const trName = r.data.name || r.data.file || "Music";
+            const cached = findCachedMedia(trName);
             part.audio_tracks = part.audio_tracks || [];
             part.audio_tracks.push({
               file_id: r.data.file_id,
-              name: r.data.name || r.data.file || "Music",
+              name: trName,
+              _fileUrl: cached ? cached.url : "",
+              dur: cached && cached.dur > 0 ? cached.dur : 0,
+              _peaks: cached && cached.peaks ? cached.peaks : null,
               volume: 100,
               from: 0,
               to: 0,
