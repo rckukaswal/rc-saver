@@ -454,6 +454,8 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
     <symbol id="i-mark-in" viewBox="0 0 24 24"><path d="M9 4H5v16h4M12 12h8M16 8l4 4-4 4"/></symbol>
     <symbol id="i-mark-out" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M12 12H4M8 8l-4 4 4 4"/></symbol>
   </defs></svg>`;
@@ -2026,6 +2028,17 @@
           onclick: goConv,
         }, svgEl("i-cut")),
         el("button", {
+          class: "ic",
+          "aria-label": state.theme === "dark" ? "Switch to light theme" : "Switch to dark theme",
+          title: state.theme === "dark" ? "Light theme" : "Dark theme",
+          onclick: () => {
+            const next = state.theme === "dark" ? "light" : "dark";
+            applyTheme(next);
+            savePref({ rc_theme: next });
+            render();
+          },
+        }, svgEl(state.theme === "dark" ? "i-sun" : "i-moon")),
+        el("button", {
           class: `ic ${state.view === "settings" ? "on" : ""}`,
           "aria-label": "Settings",
           title: "Settings",
@@ -3115,6 +3128,19 @@
       showEmpty ? renderSupportedSites() : el("div", { class: "rc-home-grid" }, [
         state.playlistOpen ? renderPlaylistCard() : renderSingleCard(),
         el("div", { class: "rc-home-side" }, [
+          el("p", { class: "rc-home-ttl-lbl", text: "Download settings" }),
+          el("div", { class: "rc-home-desk-ttl" }, [
+            el("label", { for: "rc-desk-title", text: "Title" }),
+            el("input", {
+              id: "rc-desk-title",
+              type: "text",
+              value: (state.localFile && state.localFile.name) || (state.info && state.info.title) || "",
+              placeholder: "Video title",
+              oninput: (e) => {
+                if (state.info) state.info.title = e.target.value;
+              },
+            }),
+          ]),
           state.mediaType !== "wa" ? el("div", { class: "grid3" }, [
             el("div", {}, [el("label", { class: "t", for: "rc-f", text: "Format" }), fmtSelect]),
             el("div", {}, [el("label", { class: "t", for: "rc-q", text: "Quality" }), qSelect]),
