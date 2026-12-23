@@ -146,6 +146,24 @@
   left: auto;
   transform: none;
 }
+#panel.split {
+  top: 0;
+  bottom: 0;
+  height: 100vh;
+  max-height: 100vh;
+  border-radius: 0;
+  border-top: 0;
+  border-bottom: 0;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.12);
+}
+#panel.split.right {
+  right: 0;
+  border-right: 0;
+}
+#panel.split.left {
+  left: 0;
+  border-left: 0;
+}
 #panel.popup {
   left: 50%;
   top: 50%;
