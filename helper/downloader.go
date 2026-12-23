@@ -337,8 +337,12 @@ func FetchInfo(ctx context.Context, tm *ToolManager, args InfoArgs) (MediaInfoRe
 		"--ignore-config",
 		"--no-warnings",
 		"--skip-download",
-		"--flat-playlist",
 		"--dump-single-json",
+	}
+	if strings.Contains(safeURL, "list=RD") && strings.Contains(safeURL, "v=") {
+		cmdArgs = append(cmdArgs, "--no-playlist")
+	} else {
+		cmdArgs = append(cmdArgs, "--flat-playlist")
 	}
 	if denoPath, _ := tm.ResolveExecutable("deno"); denoPath != "" {
 		cmdArgs = append(cmdArgs, "--js-runtimes", "deno:"+denoPath)
