@@ -2960,11 +2960,23 @@
     ]);
     vidChildren.push(ctl);
 
+    const ytOwnerImg = (state.platform === "YouTube" && !STANDALONE)
+      ? document.querySelector("#owner ytd-video-owner-renderer img#img, ytd-video-owner-renderer #avatar img")
+      : null;
+    const ytAvatarSrc = (ytOwnerImg && ytOwnerImg.src && /^https?:\/\//i.test(ytOwnerImg.src)) ? ytOwnerImg.src : "";
+    const chRow = state.platform === "YouTube"
+      ? el("span", { class: "rc-ch-row" }, [
+          ytAvatarSrc
+            ? el("img", { src: ytAvatarSrc, alt: subtitle, class: "rc-ch-av", referrerpolicy: "no-referrer" })
+            : svgEl("i-yt", "i s c-yt"),
+          el("span", { text: subtitle }),
+        ])
+      : el("span", { text: subtitle });
     return el("div", { class: "box" }, [
       el("div", { class: "vid" }, vidChildren),
       el("div", { class: "ttl" }, [
         el("b", { text: title, title }),
-        el("span", { text: subtitle }),
+        chRow,
       ]),
     ]);
   }
