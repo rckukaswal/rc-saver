@@ -1,5 +1,7 @@
 :host {
   all: initial;
+  display: block;
+  width: 100%;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: #14181f;
   --bg: #eef0f3;

@@ -461,6 +461,10 @@
   // Mount Shadow DOM host
   const host = document.createElement("div");
   host.id = "rc-saver-host";
+  if (STANDALONE) {
+    host.style.display = "block";
+    host.style.width = "100%";
+  }
   const shadow = host.attachShadow({ mode: "open" });
 
   const linkCss = document.createElement("link");
