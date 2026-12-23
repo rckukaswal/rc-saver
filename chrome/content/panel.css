@@ -626,6 +626,106 @@
   background: var(--surf);
   overflow-y: auto;
 }
+/* rc-saver-table.html Desktop Downloading table */
+.rc-dl-twrap {
+  margin: 0;
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  background: var(--surf);
+  overflow-x: auto;
+}
+.rc-dl-tbl {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.rc-dl-tbl th,
+.rc-dl-tbl td {
+  text-align: left;
+  padding: 11px 13px;
+  border-bottom: 1px solid var(--bd);
+  vertical-align: middle;
+}
+.rc-dl-tbl th {
+  color: var(--tx2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rc-dl-tbl tr:last-child td {
+  border-bottom: 0;
+}
+.rc-dl-tbl .t-badge {
+  display: inline-block;
+  border-radius: 20px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(22, 163, 74, 0.14);
+  color: #1a9b50;
+  white-space: nowrap;
+}
+.rc-dl-tbl .t-badge.run {
+  background: rgba(37, 99, 235, 0.14);
+  color: #2563eb;
+}
+.rc-dl-tbl .t-badge.paused {
+  background: rgba(217, 119, 6, 0.15);
+  color: #b45309;
+}
+.rc-dl-tbl .t-badge.fail {
+  background: var(--bad);
+  color: var(--badtx);
+}
+.rc-dl-tbl .t-bar {
+  width: 160px;
+  height: 7px;
+  background: var(--neu);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.rc-dl-tbl .t-bar i {
+  display: block;
+  height: 100%;
+  background: #2563eb;
+  border-radius: 8px;
+}
+.rc-dl-tbl .t-sub {
+  color: var(--tx2);
+  font-size: 11.5px;
+  margin-top: 4px;
+}
+.rc-dl-tbl td.t-act {
+  text-align: right;
+  white-space: nowrap;
+}
+.rc-dl-tbl td.t-act button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  margin-left: 6px;
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  background: var(--surf);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rc-dl-tbl td.t-act button:hover:not(:disabled) {
+  background: var(--neu);
+}
+.rc-dl-tbl .t-empty {
+  text-align: center;
+  color: var(--tx2);
+  padding: 36px 16px;
+}
+.rc-dl-tbl .t-name {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
 #panel.rc-desktop .rc-conv {
   width: 100%;
   max-width: 1080px;

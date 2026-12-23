@@ -5671,7 +5671,7 @@
   }
 
   function renderHistory() {
-    return el("div", { class: "view-shell" }, renderFileListSection(true));
+    return el("div", { class: "view-shell" }, renderFileListSection(false));
   }
 
   function buildFileRowNode(it, listWrap) {
@@ -5879,8 +5879,103 @@
     const prevScroll = listWrap.scrollTop;
     listWrap.innerHTML = "";
     listWrap.className = `scroll-list${n > 0 ? " selecting" : ""}`;
-    const totalShown = activeJobs.length + waitJobs.length + failJobs.length + doneItems.length;
-    if (totalShown === 0) {
+    const showDoneInQueue = state.queueStatusFilter === "completed" || state.queueStatusFilter === "missing";
+    const visDone = showDoneInQueue ? doneItems : [];
+    const totalShown = activeJobs.length + waitJobs.length + failJobs.length + visDone.length;
+    if (panel.classList.contains("rc-desktop")) {
+      const tbody = el("tbody");
+      const tblJobs = [...activeJobs, ...waitJobs, ...failJobs];
+      tblJobs.forEach((j) => {
+        const isPz = j.status === "paused";
+        const isWait = j.status === "queued";
+        const isFail = j.status === "failed";
+        const isCv = j.status === "running" && j.phase === "convert";
+        const badgeCls = isFail ? "fail" : (isPz || isWait ? "paused" : "run");
+        const badgeTxt = isFail ? "Failed" : (isPz ? "Paused" : (isWait ? "Pending" : (isCv ? "Converting" : "Downloading")));
+        const pct = Math.max(0, Math.min(100, Math.round(j.progressPct || j.percent || 0)));
+        const spdTxt = (j.status === "running" && !isCv && j.speedBps > 0) ? humanSpeed(j.speedBps) : "—";
+        const szTxt = j.totalBytes > 0 ? `${humanBytes(j.downloadedBytes || 0)} / ${humanBytes(j.totalBytes)}` : (j.downloadedBytes > 0 ? humanBytes(j.downloadedBytes) : "—");
+        const subTxt = isFail ? String(j.error || "Failed") : `${pct}%${j.eta && !isPz && !isWait ? ` · ${j.eta} left` : ""}`;
+        tbody.appendChild(el("tr", {}, [
+          el("td", {}, el("input", { type: "checkbox", disabled: true })),
+          el("td", {}, el("div", { class: "t-name", text: j.title || "Video", title: j.title || "" })),
+          el("td", {}, el("span", { class: `t-badge ${badgeCls}`, text: badgeTxt })),
+          el("td", {}, [
+            el("div", { class: "t-bar" }, el("i", { style: `width:${pct}%` })),
+            el("div", { class: "t-sub", text: subTxt }),
+          ]),
+          el("td", { text: spdTxt }),
+          el("td", { text: szTxt }),
+          el("td", { class: "t-act" }, isFail ? [
+            el("button", { title: "Retry", "aria-label": "Retry", onclick: () => retryJob(j.id) }, svgEl("i-ref", "i s")),
+            el("button", { title: "Remove", "aria-label": "Remove", onclick: () => { state.jobs = state.jobs.filter((x) => x.id !== j.id); renderQueueBody(); updateQueueSummaryDOM(); } }, svgEl("i-cx", "i s")),
+          ] : isWait ? [
+            el("button", { title: "Move to top", "aria-label": "Move to top", onclick: () => moveJobTop(j.id) }, svgEl("i-up2", "i s")),
+            el("button", { title: "Cancel", "aria-label": "Cancel", onclick: () => cancelJob(j.id) }, svgEl("i-cx", "i s")),
+          ] : [
+            el("button", {
+              title: isPz ? "Resume" : "Pause",
+              "aria-label": isPz ? "Resume" : "Pause",
+              disabled: isCv,
+              onclick: () => (isPz ? resumeJob(j.id) : pauseJob(j.id)),
+            }, svgEl(isPz ? "i-play" : "i-pause", "i s")),
+            el("button", { title: "Cancel", "aria-label": "Cancel", onclick: () => cancelJob(j.id) }, svgEl("i-cx", "i s")),
+          ]),
+        ]));
+      });
+      visDone.forEach((it) => {
+        const isSel = state.selectedIds.has(it.id);
+        const szTxt = it.size_bytes > 0 ? humanBytes(it.size_bytes) : "—";
+        const infoTxt = [it.quality || String(it.format || "").toUpperCase(), it.date || ""].filter(Boolean).join(" · ");
+        tbody.appendChild(el("tr", {}, [
+          el("td", {}, el("input", {
+            type: "checkbox",
+            checked: isSel,
+            onchange: (e) => {
+              if (e.target.checked) state.selectedIds.add(it.id); else state.selectedIds.delete(it.id);
+              renderQueueBody();
+            },
+          })),
+          el("td", {}, el("div", { class: "t-name", text: it.title || it.file || "File", title: it.title || it.file || "" })),
+          el("td", {}, el("span", { class: "t-badge", text: "Complete" })),
+          el("td", {}, el("div", { class: "t-sub", text: infoTxt || "Saved" })),
+          el("td", { text: "—" }),
+          el("td", { text: szTxt }),
+          el("td", { class: "t-act" }, [
+            el("button", { title: "Open folder", "aria-label": "Open folder", onclick: () => helperCmd("show_file", { folder_id: it.folder_id || state.defaultFolderId, file: it.file || "" }) }, svgEl("i-folder", "i s")),
+            it.url ? el("button", { title: "Copy link", "aria-label": "Copy link", onclick: () => navigator.clipboard.writeText(it.url).then(() => showToast("Link copied", "ok")).catch(() => {}) }, svgEl("i-link", "i s")) : null,
+            el("button", { title: "Remove from list", "aria-label": "Remove from list", onclick: () => dropHistoryItems([it.id]) }, svgEl("i-trash", "i s")),
+          ]),
+        ]));
+      });
+      if (!tblJobs.length && !visDone.length) {
+        tbody.appendChild(el("tr", {}, el("td", { class: "t-empty", colSpan: "7", text: filterActive || q ? "No downloads match your filter." : "No active downloads. Completed files are in History." })));
+      }
+      const allCheck = el("input", {
+        type: "checkbox",
+        "aria-label": "Select all",
+        checked: visDone.length > 0 && visDone.every((x) => state.selectedIds.has(x.id)),
+        disabled: !visDone.length,
+        onchange: (e) => {
+          visDone.forEach((x) => { if (e.target.checked) state.selectedIds.add(x.id); else state.selectedIds.delete(x.id); });
+          renderQueueBody();
+        },
+      });
+      listWrap.appendChild(el("div", { class: "rc-dl-twrap" }, [
+        el("table", { class: "rc-dl-tbl" }, [
+          el("thead", {}, el("tr", {}, [
+            el("th", {}, allCheck),
+            el("th", { text: "Name" }),
+            el("th", { text: "Status" }),
+            el("th", { text: "Progress" }),
+            el("th", { text: "Speed" }),
+            el("th", { text: "Size" }),
+            el("th", { style: "text-align:right", text: "Actions" }),
+          ])),
+          tbody,
+        ]),
+      ]));
+    } else if (totalShown === 0) {
       listWrap.appendChild(el("div", { class: "fl-item" }, el("span", { class: "fl-meta", text: filterActive || q ? "No downloads match your filter." : "No downloads yet. Queue videos or a playlist to download in parallel." })));
     } else {
       if (activeJobs.length) {
