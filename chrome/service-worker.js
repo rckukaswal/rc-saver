@@ -294,6 +294,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           sendResponse({ ok: true, state: st });
           return;
         }
+        case "RC_GET_ACTIVE_TAB": {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          sendResponse({ ok: true, tab: tab ? { id: tab.id, url: tab.url || "", title: tab.title || "" } : null });
+          return;
+        }
         case "RC_HELPER_CMD": {
           const { cmd, args, timeoutMs, requestId } = msg;
           const longCmds = new Set(["download", "convert_file", "setup_tools", "repair_tools", "update_ytdlp", "update_tools", "choose_folder", "choose_file"]);

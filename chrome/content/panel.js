@@ -716,7 +716,24 @@
     return out.slice(0, 8);
   }
 
+  async function detectSidebarActiveTab(force = false) {
+    if (!IS_SIDEBAR) return;
+    const r = await bgSend({ type: "RC_GET_ACTIVE_TAB" });
+    if (!r || !r.ok || !r.tab || !r.tab.url || !/^https?:\/\//i.test(r.tab.url)) return;
+    const tabUrl = r.tab.url;
+    const urlChanged = tabUrl !== state.lastTabUrl;
+    state.lastTabUrl = tabUrl;
+    if (!force && state.manualUrl && !urlChanged) return;
+    if (!force && !urlChanged && state.url) return;
+    const pageCls = classifyUrl(tabUrl);
+    if ((pageCls.type === "video" && pageCls.platform !== "Other site") || pageCls.type === "list" || pageCls.type === "wa") {
+      state.manualUrl = false;
+      applyUrl(tabUrl, "tab");
+    }
+  }
+
   function detectPageMedia(force = false) {
+    if (IS_SIDEBAR) { detectSidebarActiveTab(force); return; }
     if (STANDALONE || !/^https?:\/\//i.test(location.href)) return;
     const urlChanged = location.href !== state.lastTabUrl;
     state.lastTabUrl = location.href;
@@ -6014,7 +6031,7 @@
           "aria-pressed": state.theme === val ? "true" : "false",
           onclick: () => { applyTheme(val); savePref({ rc_theme: val }); render(); },
         }, label))),
-        !STANDALONE ? el("div", { style: "margin-top:18px" }, [
+        (!STANDALONE || IS_SIDEBAR) ? el("div", { style: "margin-top:18px" }, [
           el("p", { class: "sh", text: "Panel position on site" }),
           el("div", { class: "seg", role: "group", "aria-label": "Panel position" }, [
             ["left", "Left", "i-pl-l"], ["right", "Right", "i-pl-r"], ["popup", "Popup", "i-pop"],
@@ -6023,15 +6040,22 @@
             "aria-pressed": state.pos === pos ? "true" : "false",
             onclick: () => {
               state.pos = pos;
-              panel.className = pos;
-              backdrop.classList.toggle("show", state.open && pos === "popup");
+              if (!STANDALONE) {
+                panel.className = pos;
+                backdrop.classList.toggle("show", state.open && pos === "popup");
+                applyPanelSize();
+              } else if (IS_SIDEBAR) {
+                showToast(pos === "popup" ? "Popup mode saved — click toolbar icon to open" : "Sidebar mode saved — move Left/Right from browser sidebar header", "info");
+              }
               savePref({ rc_pos: pos });
               render();
             },
           }, [svgEl(ic, "i"), label]))),
-          el("p", { class: "help", text: "Dock RC Saver to the left or right of the page, or open it as a centered popup." }),
-          el("p", { class: "sh", style: "margin-top:14px", text: "Panel width" }),
-          el("div", { class: "seg", role: "group", "aria-label": "Panel width" }, [
+          el("p", { class: "help", text: IS_SIDEBAR
+            ? "Browser sidebar splits the page natively. Use the browser's sidebar header to switch Left/Right, or choose Popup here to open over the page."
+            : "Dock RC Saver to the left or right of the page, or open it as a centered popup." }),
+          !IS_SIDEBAR ? el("p", { class: "sh", style: "margin-top:14px", text: "Panel width" }) : null,
+          !IS_SIDEBAR ? el("div", { class: "seg", role: "group", "aria-label": "Panel width" }, [
             ["compact", "Compact"], ["wide", "Wide"], ["half", "Half"],
           ].map(([sz, label]) => el("button", {
             class: state.panelSize === sz ? "on" : "",
@@ -6042,9 +6066,9 @@
               savePref({ rc_panel_size: sz });
               render();
             },
-          }, label))),
-          el("p", { class: "help", text: "Choose Compact (400px), Wide (560px), or Half screen. You can also drag the inner edge of the panel." }),
-          el("div", { class: "card", style: "margin-top:8px" }, [
+          }, label))) : null,
+          !IS_SIDEBAR ? el("p", { class: "help", text: "Choose Compact (400px), Wide (560px), or Half screen. You can also drag the inner edge of the panel." }) : null,
+          !IS_SIDEBAR ? el("div", { class: "card", style: "margin-top:8px" }, [
             el("label", { class: "sw-row" }, [
               el("input", {
                 type: "checkbox",
@@ -6057,7 +6081,7 @@
               }),
               "Split screen (push site aside)",
             ]),
-          ]),
+          ]) : null,
         ]) : null,
         el("div", { style: "margin-top:18px" }, [
           el("p", { class: "sh", text: "Notifications" }),
@@ -6389,6 +6413,21 @@
       if (!reopenTab) {
         const rr = await bgSend({ type: "RC_CONSUME_REOPEN" });
         if (rr && rr.ok && rr.reopen) reopenTab = true;
+      }
+    }
+    if (IS_SIDEBAR) {
+      detectSidebarActiveTab(true);
+      if (typeof chrome !== "undefined" && chrome.tabs) {
+        if (chrome.tabs.onActivated) {
+          chrome.tabs.onActivated.addListener(() => detectSidebarActiveTab(false));
+        }
+        if (chrome.tabs.onUpdated) {
+          chrome.tabs.onUpdated.addListener((_id, info, tab) => {
+            if (tab && tab.active && (info.url || info.status === "complete")) {
+              detectSidebarActiveTab(false);
+            }
+          });
+        }
       }
     }
     if (STANDALONE || reopenTab) {
