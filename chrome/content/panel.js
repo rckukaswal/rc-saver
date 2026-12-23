@@ -4111,7 +4111,7 @@
       syncEd();
 
       popSheet.innerHTML = "";
-      popSheet.appendChild(el("div", { class: "rc-sheet" }, [
+      [
         el("div", { class: "rc-sheet-hd" }, [
           el("b", { class: "rc-sheet-ttl", title: tr.name || "Audio track" }, [
             svgEl("i-music", "i s"),
@@ -4157,7 +4157,7 @@
             },
           }, "Done"),
         ]),
-      ]));
+      ].forEach((n) => popSheet.appendChild(n));
       popSheet.hidden = false;
     };
 
@@ -4191,22 +4191,30 @@
           ovPosBtns.forEach((b, bi) => b.classList.toggle("on", ovPosVals[bi][0] === val));
         },
       }, lbl));
+      const fillVTrack = (inp) => {
+        const min = Number(inp.min || 0);
+        const max = Number(inp.max || 100);
+        const val = Number(inp.value || 0);
+        const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+        inp.style.background = `linear-gradient(90deg, var(--acc) ${pct}%, var(--bd2) ${pct}%)`;
+      };
       const ovSzInp = el("input", { type: "range", min: "15", max: "60", step: "1", value: String(draft.overlay_size) });
       const ovSzOut = el("output", { text: `${Math.round(draft.overlay_size)}%` });
-      ovSzInp.oninput = () => { draft.overlay_size = Number(ovSzInp.value); ovSzOut.textContent = `${Math.round(draft.overlay_size)}%`; };
+      ovSzInp.oninput = () => { draft.overlay_size = Number(ovSzInp.value); ovSzOut.textContent = `${Math.round(draft.overlay_size)}%`; fillVTrack(ovSzInp); };
       const ovOpInp = el("input", { type: "range", min: "20", max: "100", step: "5", value: String(Math.round(draft.overlay_opacity * 100)) });
       const ovOpOut = el("output", { text: `${Math.round(draft.overlay_opacity * 100)}%` });
-      ovOpInp.oninput = () => { draft.overlay_opacity = Number(ovOpInp.value) / 100; ovOpOut.textContent = `${Math.round(draft.overlay_opacity * 100)}%`; };
+      ovOpInp.oninput = () => { draft.overlay_opacity = Number(ovOpInp.value) / 100; ovOpOut.textContent = `${Math.round(draft.overlay_opacity * 100)}%`; fillVTrack(ovOpInp); };
       ovBox.appendChild(el("div", { class: "rc-ovpos-seg" }, ovPosBtns));
       ovBox.appendChild(el("div", { class: "rc-sl-row" }, [el("span", { text: "Size" }), ovSzInp, ovSzOut]));
       ovBox.appendChild(el("div", { class: "rc-sl-row" }, [el("span", { text: "Opacity" }), ovOpInp, ovOpOut]));
 
       const volInp = el("input", { type: "range", min: "0", max: "150", step: "1", value: String(draft.volume) });
       const volOut = el("output", { text: `${Math.round(draft.volume)}%` });
-      volInp.oninput = () => { draft.volume = Number(volInp.value); volOut.textContent = `${Math.round(draft.volume)}%`; };
+      volInp.oninput = () => { draft.volume = Number(volInp.value); volOut.textContent = `${Math.round(draft.volume)}%`; fillVTrack(volInp); };
       const durInp = el("input", { type: "range", min: "1", max: "30", step: "0.5", value: String(draft.duration) });
       const durOut = el("output", { text: `${Number(draft.duration).toFixed(1)} s` });
-      durInp.oninput = () => { draft.duration = Number(durInp.value); durOut.textContent = `${Number(draft.duration).toFixed(1)} s`; };
+      durInp.oninput = () => { draft.duration = Number(durInp.value); durOut.textContent = `${Number(draft.duration).toFixed(1)} s`; fillVTrack(durInp); };
+      fillVTrack(ovSzInp); fillVTrack(ovOpInp); fillVTrack(volInp); fillVTrack(durInp);
       const fromT = el("input", { type: "text", value: fmtMs(draft.from), "aria-label": "Clip start", style: "width:76px;font-size:11px;padding:2px 5px" });
       const toT = el("input", { type: "text", value: draft.to > 0 ? fmtMs(draft.to) : "", placeholder: "Full", "aria-label": "Clip end", style: "width:76px;font-size:11px;padding:2px 5px" });
       fromT.onchange = () => { const p = parseMsTime(fromT.value); if (!isNaN(p)) draft.from = Math.max(0, p); };
@@ -4249,6 +4257,7 @@
             Object.assign(draft, { place: "after", volume: 100, speed: 1, from: 0, to: 0, duration: 3, overlay_pos: "tr", overlay_size: 28, overlay_opacity: 1 });
             volInp.value = "100"; volOut.textContent = "100%"; durInp.value = "3"; durOut.textContent = "3.0 s";
             ovSzInp.value = "28"; ovSzOut.textContent = "28%"; ovOpInp.value = "100"; ovOpOut.textContent = "100%";
+            fillVTrack(ovSzInp); fillVTrack(ovOpInp); fillVTrack(volInp); fillVTrack(durInp);
             fromT.value = "0:00.000"; toT.value = ""; ovBox.hidden = true;
             placeBtns.forEach((b, bi) => b.classList.toggle("on", placeVals[bi][0] === "after"));
             ovPosBtns.forEach((b, bi) => b.classList.toggle("on", ovPosVals[bi][0] === "tr"));
@@ -4266,7 +4275,7 @@
         }, "Done"),
       ]));
       popSheet.innerHTML = "";
-      popSheet.appendChild(el("div", { class: "rc-sheet" }, bodyItems));
+      bodyItems.forEach((n) => popSheet.appendChild(n));
       popSheet.hidden = false;
     };
 
