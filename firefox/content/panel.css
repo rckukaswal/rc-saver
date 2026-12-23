@@ -587,8 +587,8 @@
   padding: 0 0 10px;
   border-bottom: 0 !important;
 }
-#panel.rc-desktop .fl-bar select#rc-qst {
-  width: 140px;
+#panel.rc-desktop .fl-bar select {
+  width: 122px;
   height: 32px;
   background: var(--neu);
   border: 1px solid var(--bd);
@@ -597,6 +597,7 @@
   font: inherit;
   font-size: 12.5px;
   color: var(--tx);
+  flex-shrink: 0;
 }
 #panel.rc-desktop .fl-bar .fl-search-wrap {
   flex: 0 1 260px;

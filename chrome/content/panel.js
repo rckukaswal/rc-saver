@@ -446,6 +446,7 @@
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></symbol>
     <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M10 18h4"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
@@ -5626,18 +5627,35 @@
       },
     }, "Reset");
 
-    const frow = el("div", { id: "rc-fl-frow", class: "fl-frow", hidden: !state.fileFilterOpen }, [typeSel, dateSel, sortSel, resetBtn]);
     const selBar = el("div", { id: "rc-fl-selbar", class: "fl-bar", hidden: true });
-    const fBtn = el("button", {
+    const sortOpts = [["new", "Newest first"], ["old", "Oldest first"], ["az", "Name A–Z"], ["za", "Name Z–A"], ["big", "Largest first"], ["small", "Smallest first"]];
+    const sortBtn = el("button", {
       id: "rc-fl-fbtn",
-      class: `fl-fbtn${filterActive ? " on" : ""}`,
-      title: "Filters and sort",
-      "aria-label": "Filters and sort",
-      onclick: () => {
-        state.fileFilterOpen = !state.fileFilterOpen;
-        frow.hidden = !state.fileFilterOpen;
+      class: `fl-fbtn${state.fileSort !== "new" ? " on" : ""}`,
+      title: "Sort by",
+      "aria-label": "Sort by",
+      onclick: (ev) => {
+        ev.stopPropagation();
+        popMenu.innerHTML = "";
+        sortOpts.forEach(([v, l]) => {
+          popMenu.appendChild(el("button", {
+            onclick: () => {
+              state.fileSort = v;
+              state.selectedIds.clear();
+              closeOverlays();
+              sortBtn.classList.toggle("on", v !== "new");
+              renderFileListRows();
+            },
+          }, [state.fileSort === v ? svgEl("i-check", "i s") : el("span", { style: "display:inline-block;width:14px" }), l]));
+        });
+        popMenu.hidden = false;
+        const pRect = panel.getBoundingClientRect();
+        const bRect = ev.currentTarget.getBoundingClientRect();
+        popMenu.style.right = `${Math.max(10, pRect.right - bRect.right)}px`;
+        popMenu.style.top = `${Math.max(54, Math.min(bRect.bottom - pRect.top + 4, pRect.height - popMenu.offsetHeight - 10))}px`;
       },
-    }, svgEl("i-filter", "i s"));
+    }, svgEl("i-sort", "i s"));
+    const fBtn = sortBtn;
     const cleanBar = el("div", { id: "rc-fl-clean", class: "fl-clean-bar", hidden: true });
     const listWrap = el("div", {
       id: "rc-fl-list",
@@ -5658,10 +5676,10 @@
       ]) : null,
       selBar,
       el("div", { class: "fl-bar", style: "border-bottom:1px solid var(--bd)" }, [
+        typeSel,
         el("div", { class: "fl-search-wrap" }, [svgEl("i-search", "i s"), searchInp]),
-        fBtn,
+        sortBtn,
       ]),
-      frow,
       cleanBar,
       listWrap,
       foot,
@@ -6155,13 +6173,44 @@
     const listWrap = el("div", { id: "rc-q-list", class: "scroll-list", onscroll: () => { popMenu.hidden = true; } });
     const foot = el("div", { id: "rc-fl-foot", class: "fl-foot" });
 
+    const STATUS_FILTER_THRESHOLD = 1; // Set to 10 after testing
+    const qItemCount = state.jobs.filter((j) => j.status === "running" || j.status === "queued" || j.status === "paused" || j.status === "failed").length;
+    const showStatusSel = qItemCount >= STATUS_FILTER_THRESHOLD || Boolean(state.queueStatusFilter);
+    const qSortOpts = [["new", "Newest first"], ["old", "Oldest first"], ["az", "Name A–Z"], ["za", "Name Z–A"], ["big", "Largest first"], ["small", "Smallest first"]];
+    const qSortBtn = el("button", {
+      id: "rc-q-fbtn",
+      class: `fl-fbtn${state.queueSort !== "new" ? " on" : ""}`,
+      title: "Sort by",
+      "aria-label": "Sort by",
+      onclick: (ev) => {
+        ev.stopPropagation();
+        popMenu.innerHTML = "";
+        qSortOpts.forEach(([v, l]) => {
+          popMenu.appendChild(el("button", {
+            onclick: () => {
+              state.queueSort = v;
+              state.selectedIds.clear();
+              closeOverlays();
+              qSortBtn.classList.toggle("on", v !== "new");
+              renderQueueBody();
+            },
+          }, [state.queueSort === v ? svgEl("i-check", "i s") : el("span", { style: "display:inline-block;width:14px" }), l]));
+        });
+        popMenu.hidden = false;
+        const pRect = panel.getBoundingClientRect();
+        const bRect = ev.currentTarget.getBoundingClientRect();
+        popMenu.style.right = `${Math.max(10, pRect.right - bRect.right)}px`;
+        popMenu.style.top = `${Math.max(54, Math.min(bRect.bottom - pRect.top + 4, pRect.height - popMenu.offsetHeight - 10))}px`;
+      },
+    }, svgEl("i-sort", "i s"));
     const shell = el("div", { class: "view-shell" }, [
       el("div", { class: "q-top-wrap", hidden: c.active === 0 }, [sumCard]),
       selBar,
       el("div", { class: "fl-bar", style: "border-bottom:1px solid var(--bd)" }, [
-        statusSel,
+        typeSel,
+        showStatusSel ? statusSel : null,
         el("div", { class: "fl-search-wrap" }, [svgEl("i-search", "i s"), searchInp]),
-        fBtn,
+        qSortBtn,
         el("div", { class: "dl-tb-r" }, [
           c.active > 0 ? el("button", {
             disabled: onlyCv,
@@ -6169,13 +6218,12 @@
           }, hasRunningOrQueued || onlyCv ? "Pause all" : "Resume all") : null,
         ]),
       ]),
-      frow,
       failBar,
       cleanBar,
       listWrap,
       foot,
     ]);
-    renderQueueBody({ listWrap, cleanBar, failBar, selBar, fBtn, rBtn: resetBtn, foot });
+    renderQueueBody({ listWrap, cleanBar, failBar, selBar, fBtn: qSortBtn, rBtn: resetBtn, foot });
     updateQueueSummaryDOM();
     return shell;
   }
