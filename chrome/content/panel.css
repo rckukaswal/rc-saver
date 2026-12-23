@@ -247,6 +247,47 @@
 .rc-resize-b.dragging::after {
   background: var(--bd2);
 }
+/* Clean grouped Appearance settings card */
+.rc-set-grp { margin-top: 14px; }
+.rc-set-grp:first-child { margin-top: 2px; }
+.rc-set-lbl { margin: 0 0 6px 2px; font-size: 12px; font-weight: 500; color: var(--tx2); }
+.rc-set-card {
+  background: var(--surf);
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  padding: 4px 12px;
+  display: flex;
+  flex-direction: column;
+}
+.rc-set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  font-size: 13px;
+  color: var(--tx);
+}
+.rc-set-row select,
+.rc-set-row input[type="number"] {
+  width: 148px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--bd);
+  background: var(--surf);
+  color: var(--tx);
+  font: inherit;
+  font-size: 12.5px;
+  box-sizing: border-box;
+}
+.rc-set-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--acc);
+  cursor: pointer;
+}
 
 @keyframes rcIn {
   from { opacity: 0; transform: translateY(-6px); }

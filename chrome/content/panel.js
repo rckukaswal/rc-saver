@@ -279,6 +279,7 @@
     panelSize: "compact", // compact | wide | half | custom
     panelWidth: 400,
     panelHeight: 610, // 0 = auto/default (610px) or custom px or -1 = full height
+    panelHeightPct: 100, // 50..100 when panelSize === "custom"
     displayMode: "overlay", // overlay | sidebar | window
     splitSafeSites: false,
     view: "main", // main | settings | history
@@ -486,7 +487,9 @@
     if (STANDALONE) return;
     const wStr = getPanelWidthCss();
     panel.style.width = wStr;
-    if (state.panelHeight === -1) {
+    if (state.panelSize === "custom" && state.panelHeightPct >= 50) {
+      panel.style.height = `calc(${Math.min(100, state.panelHeightPct)}vh - 28px)`;
+    } else if (state.panelHeight === -1) {
       panel.style.height = "calc(100vh - 28px)";
     } else if (state.panelHeight > 0) {
       const maxH = Math.max(420, window.innerHeight - 28);
@@ -6078,83 +6081,109 @@
 
     if (p === "appearance") {
       return el("div", {}, [
-        el("p", { class: "sh", text: "Theme" }),
-        el("div", { class: "seg", role: "group", "aria-label": "Theme" }, [
-          ["", "System"], ["light", "Light"], ["dark", "Dark"],
-        ].map(([val, label]) => el("button", {
-          class: state.theme === val ? "on" : "",
-          "aria-pressed": state.theme === val ? "true" : "false",
-          onclick: () => { applyTheme(val); savePref({ rc_theme: val }); render(); },
-        }, label))),
-        el("div", { style: "margin-top:18px" }, [
-          el("p", { class: "sh", text: "Open mode (toolbar click)" }),
-          el("select", {
-            "aria-label": "Open mode",
-            style: "width:100%;padding:7px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--neu);color:var(--tx);font:inherit;font-size:12.5px;",
-            onchange: (e) => {
-              state.displayMode = e.target.value;
-              savePref({ rc_display_mode: state.displayMode });
-              const labels = {
-                overlay: "Floating overlay (current tab only)",
-                sidebar: "Browser sidebar (native split)",
-                window: "Pop-out window (separate window)",
-              };
-              showToast(`Saved: ${labels[state.displayMode] || state.displayMode}`, "info");
-              render();
-            },
-          }, [
-            el("option", { value: "overlay", selected: state.displayMode === "overlay", text: "Floating overlay (this tab only)" }),
-            el("option", { value: "sidebar", selected: state.displayMode === "sidebar", text: "Browser sidebar (native split screen)" }),
-            el("option", { value: "window", selected: state.displayMode === "window", text: "Pop-out window (side-by-side)" }),
+        el("div", { class: "rc-set-grp" }, [
+          el("p", { class: "rc-set-lbl", text: "Look" }),
+          el("div", { class: "rc-set-card" }, [
+            el("div", { class: "rc-set-row" }, [
+              el("span", { text: "Theme" }),
+              el("select", {
+                "aria-label": "Theme",
+                onchange: (e) => { applyTheme(e.target.value); savePref({ rc_theme: e.target.value }); render(); },
+              }, [
+                el("option", { value: "", selected: !state.theme, text: "System" }),
+                el("option", { value: "light", selected: state.theme === "light", text: "Light" }),
+                el("option", { value: "dark", selected: state.theme === "dark", text: "Dark" }),
+              ]),
+            ]),
           ]),
-          el("p", { class: "help", text: "None of these modes alter or crop any website's layout. Choose your favorite and click the RC Saver toolbar icon." }),
         ]),
-        (!STANDALONE && state.displayMode === "overlay") ? el("div", { style: "margin-top:14px" }, [
-          el("p", { class: "sh", text: "Panel position on site" }),
-          el("div", { class: "seg", role: "group", "aria-label": "Panel position" }, [
-            ["left", "Left", "i-pl-l"], ["right", "Right", "i-pl-r"], ["popup", "Popup", "i-pop"],
-          ].map(([pos, label, ic]) => el("button", {
-            class: state.pos === pos ? "on" : "",
-            "aria-pressed": state.pos === pos ? "true" : "false",
-            onclick: () => {
-              state.pos = pos;
-              panel.className = pos;
-              backdrop.classList.toggle("show", state.open && pos === "popup");
-              applyPanelSize();
-              savePref({ rc_pos: pos });
-              render();
-            },
-          }, [svgEl(ic, "i"), label]))),
-          el("p", { class: "sh", style: "margin-top:14px", text: "Panel width" }),
-          el("div", { class: "seg", role: "group", "aria-label": "Panel width" }, [
-            ["compact", "Compact"], ["wide", "Wide"], ["half", "Half"],
-          ].map(([sz, label]) => el("button", {
-            class: state.panelSize === sz ? "on" : "",
-            "aria-pressed": state.panelSize === sz ? "true" : "false",
-            onclick: () => {
-              state.panelSize = sz;
-              applyPanelSize();
-              savePref({ rc_panel_size: sz });
-              render();
-            },
-          }, label))),
-          el("p", { class: "help", text: "Choose Compact (400px), Wide (560px), or Half screen. You can also drag the inner edge of the panel." }),
-          el("p", { class: "sh", style: "margin-top:14px", text: "Panel height" }),
-          el("div", { class: "seg", role: "group", "aria-label": "Panel height" }, [
-            [610, "Default"], [-1, "Full height"],
-          ].map(([h, label]) => el("button", {
-            class: (h === -1 ? state.panelHeight === -1 : state.panelHeight !== -1) ? "on" : "",
-            "aria-pressed": (h === -1 ? state.panelHeight === -1 : state.panelHeight !== -1) ? "true" : "false",
-            onclick: () => {
-              state.panelHeight = h;
-              applyPanelSize();
-              savePref({ rc_panel_height: h });
-              render();
-            },
-          }, label))),
-          el("p", { class: "help", text: "You can also drag the bottom edge of the panel up/down (double-click to toggle Full height)." }),
-          el("div", { class: "card", style: "margin-top:8px" }, [
-            el("label", { class: "sw-row" }, [
+        el("div", { class: "rc-set-grp" }, [
+          el("p", { class: "rc-set-lbl", text: "Panel" }),
+          el("div", { class: "rc-set-card" }, [
+            el("div", { class: "rc-set-row" }, [
+              el("span", { text: "Open mode" }),
+              el("select", {
+                "aria-label": "Open mode",
+                onchange: (e) => {
+                  state.displayMode = e.target.value;
+                  savePref({ rc_display_mode: state.displayMode });
+                  render();
+                },
+              }, [
+                el("option", { value: "overlay", selected: state.displayMode === "overlay", text: "Floating overlay" }),
+                el("option", { value: "sidebar", selected: state.displayMode === "sidebar", text: "Browser sidebar" }),
+                el("option", { value: "window", selected: state.displayMode === "window", text: "Pop-out window" }),
+              ]),
+            ]),
+            (!STANDALONE && state.displayMode === "overlay") ? el("div", { class: "rc-set-row" }, [
+              el("span", { text: "Position" }),
+              el("select", {
+                "aria-label": "Position",
+                onchange: (e) => {
+                  state.pos = e.target.value;
+                  panel.className = state.pos;
+                  backdrop.classList.toggle("show", state.open && state.pos === "popup");
+                  applyPanelSize();
+                  savePref({ rc_pos: state.pos });
+                  render();
+                },
+              }, [
+                el("option", { value: "left", selected: state.pos === "left", text: "Left" }),
+                el("option", { value: "right", selected: state.pos === "right", text: "Right" }),
+                el("option", { value: "popup", selected: state.pos === "popup", text: "Popup" }),
+              ]),
+            ]) : null,
+            (!STANDALONE && state.displayMode === "overlay") ? el("div", { class: "rc-set-row" }, [
+              el("span", { text: "Panel size" }),
+              el("select", {
+                "aria-label": "Panel size",
+                onchange: (e) => {
+                  state.panelSize = e.target.value;
+                  applyPanelSize();
+                  savePref({ rc_panel_size: state.panelSize });
+                  render();
+                },
+              }, [
+                el("option", { value: "compact", selected: state.panelSize === "compact", text: "Compact" }),
+                el("option", { value: "wide", selected: state.panelSize === "wide", text: "Wide" }),
+                el("option", { value: "half", selected: state.panelSize === "half", text: "Half" }),
+                el("option", { value: "custom", selected: state.panelSize === "custom", text: "Custom" }),
+              ]),
+            ]) : null,
+            (!STANDALONE && state.displayMode === "overlay" && state.panelSize === "custom") ? el("div", { class: "rc-set-row" }, [
+              el("span", { text: "Width (px)" }),
+              el("input", {
+                type: "number",
+                min: "380",
+                max: "1200",
+                step: "10",
+                value: String(state.panelWidth || 400),
+                onchange: (e) => {
+                  const w = Math.round(Math.max(380, Math.min(1200, Number(e.target.value) || 400)));
+                  state.panelWidth = w;
+                  applyPanelSize();
+                  savePref({ rc_panel_width: w });
+                },
+              }),
+            ]) : null,
+            (!STANDALONE && state.displayMode === "overlay" && state.panelSize === "custom") ? el("div", { class: "rc-set-row" }, [
+              el("span", { text: "Height (%)" }),
+              el("input", {
+                type: "number",
+                min: "50",
+                max: "100",
+                step: "5",
+                value: String(state.panelHeightPct || 100),
+                onchange: (e) => {
+                  const h = Math.round(Math.max(50, Math.min(100, Number(e.target.value) || 100)));
+                  state.panelHeightPct = h;
+                  applyPanelSize();
+                  savePref({ rc_panel_height_pct: h });
+                },
+              }),
+            ]) : null,
+            (!STANDALONE && state.displayMode === "overlay") ? el("label", { class: "rc-set-row", style: "cursor:pointer" }, [
+              el("span", { text: "Split compatible sites" }),
               el("input", {
                 type: "checkbox",
                 checked: state.splitSafeSites,
@@ -6164,14 +6193,14 @@
                   savePref({ rc_split_safe: state.splitSafeSites });
                 },
               }),
-              "Split on compatible sites (auto-skips YouTube)",
-            ]),
+            ]) : null,
           ]),
-        ]) : null,
-        el("div", { style: "margin-top:18px" }, [
-          el("p", { class: "sh", text: "Notifications" }),
-          el("div", { class: "card" }, [
-            el("label", { class: "sw-row" }, [
+        ]),
+        el("div", { class: "rc-set-grp" }, [
+          el("p", { class: "rc-set-lbl", text: "Downloads" }),
+          el("div", { class: "rc-set-card" }, [
+            el("label", { class: "rc-set-row", style: "cursor:pointer" }, [
+              el("span", { text: "Download notification" }),
               el("input", {
                 type: "checkbox",
                 checked: state.desktopNotify,
@@ -6180,14 +6209,9 @@
                   savePref({ rc_notify: state.desktopNotify });
                 },
               }),
-              "Desktop notification when downloads finish",
             ]),
-          ]),
-        ]),
-        el("div", { style: "margin-top:18px" }, [
-          el("p", { class: "sh", text: "Trimming" }),
-          el("div", { class: "card" }, [
-            el("label", { class: "sw-row" }, [
+            el("label", { class: "rc-set-row", style: "cursor:pointer" }, [
+              el("span", { text: "Accurate cut" }),
               el("input", {
                 type: "checkbox",
                 checked: state.trimAccurate,
@@ -6196,10 +6220,8 @@
                   savePref({ rc_trim_accurate: state.trimAccurate });
                 },
               }),
-              "Accurate cut (re-encode)",
             ]),
           ]),
-          el("p", { class: "help", text: "Fast copy is instant (cuts at nearest keyframe). Turn on for frame-precise start/end times." }),
         ]),
       ]);
     }
@@ -6478,13 +6500,14 @@
 
   // Load saved preferences & boot
   (async () => {
-    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_panel_size", "rc_panel_width", "rc_panel_height", "rc_display_mode", "rc_split_safe", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
+    const prefs = await bgSend({ type: "RC_STORAGE_GET", keys: ["rc_theme", "rc_pos", "rc_panel_size", "rc_panel_width", "rc_panel_height", "rc_panel_height_pct", "rc_display_mode", "rc_split_safe", "rc_parallel", "rc_split_convert", "rc_notify", "rc_use_cookies", "rc_trim_accurate"] });
     if (prefs.ok && prefs.data) {
       applyTheme(prefs.data.rc_theme || "");
       if (prefs.data.rc_pos) state.pos = prefs.data.rc_pos;
       if (prefs.data.rc_panel_size) state.panelSize = prefs.data.rc_panel_size;
       if (typeof prefs.data.rc_panel_width === "number" && prefs.data.rc_panel_width >= 380) state.panelWidth = prefs.data.rc_panel_width;
       if (typeof prefs.data.rc_panel_height === "number") state.panelHeight = prefs.data.rc_panel_height;
+      if (typeof prefs.data.rc_panel_height_pct === "number") state.panelHeightPct = prefs.data.rc_panel_height_pct;
       if (typeof prefs.data.rc_split_safe === "boolean") state.splitSafeSites = prefs.data.rc_split_safe;
       if (prefs.data.rc_display_mode === "overlay" || prefs.data.rc_display_mode === "sidebar" || prefs.data.rc_display_mode === "window") {
         state.displayMode = prefs.data.rc_display_mode;
