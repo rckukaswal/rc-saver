@@ -340,9 +340,46 @@
   }
   .bd > .rc-set-grp,
   .bd > .nav,
-  .bd > .card,
-  .bd > .rc-conv {
+  .bd > .card {
     max-width: 820px;
+  }
+  .bd > .rc-conv {
+    max-width: 1080px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.32fr) minmax(290px, 0.9fr);
+    column-gap: 20px;
+    row-gap: 10px;
+    align-items: start;
+  }
+  .rc-conv > .rc-conv-hd,
+  .rc-conv > .rc-conv-src {
+    grid-column: 1 / -1;
+  }
+  .rc-conv > .rc-pl {
+    grid-column: 1;
+    grid-row: 3;
+    max-height: none;
+  }
+  .rc-conv > .rc-clips-bar {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  .rc-conv > .rc-edcard {
+    grid-column: 2;
+    grid-row: 3;
+    margin-top: 0;
+  }
+  .rc-conv > .rc-three {
+    grid-column: 2;
+    grid-row: 4;
+  }
+  .rc-conv > .rc-conv-err {
+    grid-column: 2;
+  }
+  .rc-conv > .rc-conv-acts {
+    grid-column: 2;
+    justify-content: flex-end;
+    margin-top: 2px;
   }
   .rc-sheet {
     width: min(560px, calc(100% - 40px));
