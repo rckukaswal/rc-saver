@@ -1597,6 +1597,7 @@
     const isAud = kindOfFormat(job.format || "") === "audio";
     const totalSteps = isAud ? 3 : 4;
     if (job.cancelling || job.statusText === "Cancelling...") return ["prep", "Cancelling...", ""];
+    if (job.status === "cancelled") return ["prep", "Cancelled", ""];
     if (job.status === "failed") return ["fail", "Failed", ""];
     if (job.status === "paused") return ["paused", "Paused", ""];
     if (job.status === "queued") return ["prep", "Pending", ""];
@@ -2037,10 +2038,15 @@
     job.pauseRequested = false;
     job.speedBps = 0;
     if (job.status === "queued" || job.status === "paused") {
-      job.status = "cancelled";
-      job.statusText = "Cancelled";
+      state.jobs = state.jobs.filter((x) => x.id !== jobId);
       showToast("Download cancelled", "", 2000);
-      render();
+      if (state.view === "queue") {
+        renderQueueBody();
+        updateQueueSummaryDOM();
+      } else {
+        render();
+      }
+      updateQueueHeaderBadge();
       return;
     }
     if (job.status === "running") {
@@ -2048,11 +2054,7 @@
       job.statusText = "Cancelling...";
       updateQueueJobDOM(job);
       await helperCmd("cancel", { job_id: jobId });
-      job.cancelling = false;
-      job.status = "cancelled";
-      job.stage = "cancelled";
-      job.speedBps = 0;
-      job.statusText = "Cancelled";
+      state.jobs = state.jobs.filter((x) => x.id !== jobId);
       showToast("Download cancelled", "", 2000);
       if (state.view === "queue") {
         renderQueueBody();
@@ -6029,7 +6031,7 @@
       (st === "paused" && j.status === "paused")
     ));
     const waitJobs = state.jobs.filter((j) => j.status === "queued" && matchTextAndType(j.title, j.format) && (!st || st === "pending" || st === "waiting"));
-    const failJobs = state.jobs.filter((j) => (j.status === "failed" || j.status === "cancelled") && matchTextAndType(j.title, j.format) && (!st || st === "failed"));
+    const failJobs = state.jobs.filter((j) => j.status === "failed" && matchTextAndType(j.title, j.format) && (!st || st === "failed"));
 
     let doneItems = [];
     if (!st || st === "completed" || st === "missing") {
