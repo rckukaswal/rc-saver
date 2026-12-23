@@ -4099,14 +4099,135 @@
       const tgR = el("span", { class: "rc-wf-tg", text: fmtMMSS(draft.to > 0 ? draft.to : effDur) });
       const wfSel = el("div", { class: "rc-wf-sel" });
       const wfBars = el("div", { class: "rc-wf-bars" });
-      const barCount = 60;
+      const barCount = 110;
       const barEls = [];
       for (let i = 0; i < barCount; i++) {
-        const h = 18 + Math.round(72 * Math.abs(Math.sin(i * 0.27) * Math.cos(i * 0.09) + 0.16 * Math.sin(i * 0.81)));
-        const bar = el("i", { style: `height:${Math.min(94, h)}%` });
+        const seed = tr._peaks && tr._peaks.length === barCount
+          ? tr._peaks[i]
+          : Math.abs(Math.sin(i * 0.145) * Math.cos(i * 0.048) + 0.16 * Math.sin(i * 0.44));
+        const h = 14 + Math.round(78 * Math.min(1, seed));
+        const bar = el("i", { style: `height:${Math.min(96, h)}%` });
         barEls.push(bar);
         wfBars.appendChild(bar);
       }
+      const applyRealPeaks = (peaks) => {
+        if (!peaks || peaks.length !== barCount) return;
+        tr._peaks = peaks;
+        barEls.forEach((b, i) => {
+          b.style.height = `${Math.min(96, 14 + Math.round(78 * peaks[i]))}%`;
+        });
+      };
+      const decodePeaksFromFile = async (file) => {
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          const ctx = new AC();
+          const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+          if (buf.duration > 0 && !tr.dur) tr.dur = buf.duration;
+          const ch = buf.getChannelData(0);
+          const step = Math.max(1, Math.floor(ch.length / barCount));
+          const raw = [];
+          let max = 0.001;
+          for (let i = 0; i < barCount; i++) {
+            let sum = 0;
+            const start = i * step;
+            const end = Math.min(ch.length, start + step);
+            for (let j = start; j < end; j++) {
+              const v = Math.abs(ch[j]);
+              if (v > sum) sum = v;
+            }
+            if (sum > max) max = sum;
+            raw.push(sum);
+          }
+          applyRealPeaks(raw.map((v) => v / max));
+          ctx.close().catch(() => {});
+        } catch {}
+      };
+      const attachAudioFile = (file) => {
+        if (!file) return;
+        if (tr._fileUrl && tr._fileUrl.startsWith("blob:")) {
+          try { URL.revokeObjectURL(tr._fileUrl); } catch {}
+        }
+        tr._fileUrl = URL.createObjectURL(file);
+        decodePeaksFromFile(file);
+      };
+      let pvAudio = null;
+      let pvRaf = 0;
+      const pvBtn = el("button", { class: "rc-pv-btn", style: "margin-right:auto;display:inline-flex;align-items:center;gap:5px;min-width:110px;justify-content:center" }, [svgEl("i-play", "i s"), "Preview"]);
+      const setPvUi = (playing) => {
+        pvBtn.innerHTML = "";
+        pvBtn.appendChild(svgEl(playing ? "i-pause" : "i-play", "i s"));
+        pvBtn.appendChild(document.createTextNode(playing ? "Stop" : "Preview"));
+      };
+      const stopPreview = () => {
+        if (pvRaf) { cancelAnimationFrame(pvRaf); pvRaf = 0; }
+        if (pvAudio) {
+          try { pvAudio.pause(); } catch {}
+          pvAudio = null;
+        }
+        setPvUi(false);
+      };
+      const fileInp = el("input", {
+        type: "file",
+        accept: "audio/*,video/*",
+        hidden: true,
+        onchange: (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (f) {
+            attachAudioFile(f);
+            startPreview();
+          }
+          fileInp.value = "";
+        },
+      });
+      const startPreview = () => {
+        if (!tr._fileUrl) {
+          fileInp.click();
+          return;
+        }
+        stopPreview();
+        const curTo = draft.to > draft.from ? draft.to : effDur;
+        const a = new Audio(tr._fileUrl);
+        a.preload = "auto";
+        a.playbackRate = Math.max(0.5, Math.min(2, draft.speed || 1));
+        a.currentTime = Math.max(0, draft.from);
+        pvAudio = a;
+        setPvUi(true);
+        const tick = () => {
+          if (!pvAudio || pvAudio !== a) return;
+          const t = a.currentTime || 0;
+          if (t >= curTo - 0.04 || a.ended) {
+            stopPreview();
+            head = draft.from;
+            syncWf();
+            return;
+          }
+          head = t;
+          let gain = Math.max(0, Math.min(1, (draft.volume || 100) / 100));
+          const elap = (t - draft.from) / a.playbackRate;
+          const rem = (curTo - t) / a.playbackRate;
+          if (draft.fade_in > 0 && elap < draft.fade_in) gain *= Math.max(0, elap / draft.fade_in);
+          if (draft.fade_out > 0 && rem < draft.fade_out) gain *= Math.max(0, rem / draft.fade_out);
+          a.volume = Math.max(0, Math.min(1, gain));
+          syncWf();
+          pvRaf = requestAnimationFrame(tick);
+        };
+        a.onloadedmetadata = () => {
+          if (a.duration > 0 && !tr.dur) tr.dur = a.duration;
+          a.currentTime = Math.max(0, Math.min(a.duration || effDur, draft.from));
+        };
+        a.play().then(() => { pvRaf = requestAnimationFrame(tick); }).catch(() => { stopPreview(); });
+      };
+      pvBtn.onclick = () => {
+        if (pvAudio) stopPreview();
+        else startPreview();
+      };
+      wfWrap.addEventListener("dragover", (e) => { e.preventDefault(); });
+      wfWrap.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) attachAudioFile(f);
+      });
       const hL = el("div", { class: "rc-wf-h l", title: "Drag start" });
       const hR = el("div", { class: "rc-wf-h r", title: "Drag end" });
       const hHead = el("div", { class: "rc-wf-head", title: "Playhead" });
@@ -4230,7 +4351,7 @@
             svgEl("i-music", "i s"),
             el("span", { text: tr.name || "Audio track" }),
           ]),
-          el("button", { class: "rc-sheet-x", "aria-label": "Close", title: "Close", onclick: closeOverlays }, svgEl("i-cx", "i s")),
+          el("button", { class: "rc-sheet-x", "aria-label": "Close", title: "Close", onclick: () => { stopPreview(); closeOverlays(); } }, svgEl("i-cx", "i s")),
         ]),
         el("div", { class: "rc-ed-meta" }, [
           el("label", { title: "Lock song slice length to part duration" }, [lockCb, svgEl("i-lock", "i s"), "Need ", needB]),
@@ -4248,9 +4369,12 @@
         ]),
         el("div", { class: "rc-sl-row" }, [el("span", { text: "Speed" }), el("div", { class: "rc-seg-sm" }, spBtns), el("output", { text: "" })]),
         el("label", { style: "display:inline-flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer" }, [loopCb, "Repeat if song is shorter"]),
+        fileInp,
         el("div", { class: "rc-sheet-acts" }, [
+          pvBtn,
           el("button", {
             onclick: () => {
+              stopPreview();
               Object.assign(draft, { volume: 100, from: 0, to: 0, offset: 0, fade_in: 1, fade_out: 2, speed: 1, loop: true, lock: false });
               head = 0;
               volInp.value = "100"; fiInp.value = "1"; foInp.value = "2"; offInp.value = "0";
@@ -4262,6 +4386,7 @@
           el("button", {
             class: "pri",
             onclick: () => {
+              stopPreview();
               Object.assign(tr, draft);
               closeOverlays();
               renderEditorCard();
@@ -4345,7 +4470,7 @@
             svgEl("i-film", "i s"),
             el("span", { text: ins.name || "Clip" }),
           ]),
-          el("button", { class: "rc-sheet-x", "aria-label": "Close", title: "Close", onclick: closeOverlays }, svgEl("i-cx", "i s")),
+          el("button", { class: "rc-sheet-x", "aria-label": "Close", title: "Close", onclick: () => { stopPreview(); closeOverlays(); } }, svgEl("i-cx", "i s")),
         ]),
         el("div", { style: "display:grid;gap:4px" }, [
           el("span", { style: "font-size:11px;color:var(--tx2);font-weight:600", text: "Place at" }),

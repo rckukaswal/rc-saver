@@ -2577,7 +2577,7 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
 }
 .rc-wf-sel { position: absolute; top: 22px; bottom: 0; background: rgba(220, 44, 39, 0.08); pointer-events: none; }
 .rc-wf-bars { position: absolute; inset: 22px 0 0; display: flex; align-items: center; gap: 1px; pointer-events: none; }
-.rc-wf-bars i { flex: 1; background: #e05a57; opacity: 0.22; border-radius: 2px; }
+.rc-wf-bars i { flex: 1; min-width: 1px; background: #e05a57; opacity: 0.22; border-radius: 1px; }
 .rc-wf-bars i.on { opacity: 0.92; }
 .rc-wf-h { position: absolute; top: 18px; bottom: 0; width: 16px; margin-left: -8px; cursor: ew-resize; z-index: 2; touch-action: none; }
 .rc-wf-h::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; width: 2px; background: var(--tx2); border-radius: 1px; }
