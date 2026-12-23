@@ -301,11 +301,12 @@
   .bd > .rc-set-grp,
   .bd > .nav,
   .bd > .card,
-  .bd > .rc-conv {
+  .rc-conv {
     width: 100%;
     max-width: 680px;
     margin-left: auto;
     margin-right: auto;
+    box-sizing: border-box;
   }
   .rc-conv .rc-pl {
     max-height: 360px;
@@ -346,10 +347,13 @@
   margin-left: auto;
   margin-right: auto;
 }
-#panel.rc-desktop .bd > .rc-conv {
+#panel.rc-desktop .rc-conv {
+  width: 100%;
   max-width: 1080px;
   margin-left: auto;
   margin-right: auto;
+  padding: 16px 22px 22px;
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, 1.32fr) minmax(290px, 0.9fr);
   column-gap: 20px;
@@ -396,7 +400,7 @@
 #panel.rc-desktop .rc-wf-wrap {
   height: 116px;
 }
-#panel.rc-mobile .bd > .rc-conv {
+#panel.rc-mobile .rc-conv {
   display: flex;
   flex-direction: column;
 }
@@ -409,8 +413,11 @@
   #panel:not(.rc-mobile) .bd > .card {
     max-width: 820px;
   }
-  #panel:not(.rc-mobile) .bd > .rc-conv {
+  #panel:not(.rc-mobile) .rc-conv {
+    width: 100%;
     max-width: 1080px;
+    padding: 16px 22px 22px;
+    box-sizing: border-box;
     display: grid;
     grid-template-columns: minmax(0, 1.32fr) minmax(290px, 0.9fr);
     column-gap: 20px;
