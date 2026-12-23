@@ -2576,28 +2576,26 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
   user-select: none;
 }
 .rc-wf-sel { position: absolute; top: 22px; bottom: 0; background: rgba(220, 44, 39, 0.08); pointer-events: none; }
-.rc-wf-bars { position: absolute; inset: 22px 0 0; display: flex; align-items: center; gap: 1px; pointer-events: none; }
-.rc-wf-bars i { flex: 1; min-width: 1px; background: #e05a57; opacity: 0.22; border-radius: 1px; }
-.rc-wf-bars i.on { opacity: 0.92; }
+.rc-wf-canvas { position: absolute; left: 0; top: 22px; width: 100%; height: calc(100% - 22px); display: block; pointer-events: none; }
 .rc-wf-h { position: absolute; top: 18px; bottom: 0; width: 16px; margin-left: -8px; cursor: ew-resize; z-index: 2; touch-action: none; }
 .rc-wf-h::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; transform: translateX(-50%); background: var(--tx2); border-radius: 1px; }
 .rc-wf-h::after { content: ""; position: absolute; bottom: 0; width: 9px; height: 18px; background: var(--tx2); }
 .rc-wf-h.l::after { left: -1px; border-radius: 7px 0 0 3px; }
 .rc-wf-h.r::after { right: -1px; border-radius: 0 7px 3px 0; }
 .rc-wf-h:hover::before, .rc-wf-h:hover::after { background: var(--tx); }
-.rc-wf-head { position: absolute; top: 18px; bottom: -2px; width: 14px; transform: translateX(-50%); cursor: ew-resize; z-index: 3; touch-action: none; }
-.rc-wf-head::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; transform: translateX(-50%); background: #2563eb; border-radius: 1px; }
-.rc-wf-head::after {
-  content: "";
+.rc-wf-head {
   position: absolute;
-  left: 50%;
-  bottom: -9px;
-  width: 10px;
-  height: 10px;
-  background: #2563eb;
-  border-radius: 50% 50% 50% 0;
-  transform: translateX(-50%) rotate(135deg);
+  top: 18px;
+  bottom: -12px;
+  width: 14px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+  z-index: 3;
+  touch-action: none;
+  will-change: left;
+  transition: none;
 }
+.rc-wf-head svg { display: block; width: 14px; height: 100%; pointer-events: none; overflow: visible; }
 .rc-wf-tg {
   position: absolute;
   top: 0;

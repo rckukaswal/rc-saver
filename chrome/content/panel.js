@@ -4098,24 +4098,46 @@
       const tgL = el("span", { class: "rc-wf-tg", text: fmtMMSS(draft.from) });
       const tgR = el("span", { class: "rc-wf-tg", text: fmtMMSS(draft.to > 0 ? draft.to : effDur) });
       const wfSel = el("div", { class: "rc-wf-sel" });
-      const wfBars = el("div", { class: "rc-wf-bars" });
-      const barCount = 160;
-      const barEls = [];
-      for (let i = 0; i < barCount; i++) {
-        const seed = tr._peaks && tr._peaks.length === barCount
-          ? tr._peaks[i]
-          : Math.abs(Math.sin(i * 0.095) * Math.cos(i * 0.033) + 0.18 * Math.sin(i * 0.31));
-        const h = 8 + Math.round(86 * Math.min(1, seed));
-        const bar = el("i", { style: `height:${Math.min(96, h)}%` });
-        barEls.push(bar);
-        wfBars.appendChild(bar);
-      }
-      const applyRealPeaks = (peaks) => {
-        if (!peaks || peaks.length !== barCount) return;
-        tr._peaks = peaks;
-        barEls.forEach((b, i) => {
-          b.style.height = `${Math.min(96, 8 + Math.round(86 * peaks[i]))}%`;
-        });
+      const wfCanvas = el("canvas", { class: "rc-wf-canvas" });
+      const barCount = 500;
+      const makeFallbackPeaks = () => {
+        const arr = new Float32Array(barCount);
+        for (let i = 0; i < barCount; i++) {
+          arr[i] = Math.min(1, Math.abs(Math.sin(i * 0.032) * Math.cos(i * 0.011) + 0.16 * Math.sin(i * 0.11)));
+        }
+        return arr;
+      };
+      let peaks = (tr._peaks && tr._peaks.length === barCount) ? tr._peaks : makeFallbackPeaks();
+      const drawWfCanvas = (pL, pR) => {
+        const w = wfCanvas.clientWidth || 320;
+        const h = wfCanvas.clientHeight || 62;
+        const dpr = Math.max(1, window.devicePixelRatio || 1);
+        const pw = Math.round(w * dpr);
+        const ph = Math.round(h * dpr);
+        if (wfCanvas.width !== pw || wfCanvas.height !== ph) {
+          wfCanvas.width = pw;
+          wfCanvas.height = ph;
+        }
+        const ctx = wfCanvas.getContext("2d");
+        if (!ctx) return;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        const slot = w / barCount;
+        const bw = slot * 0.5; // 500 bars + 500 equal spaces
+        const mid = h * 0.5;
+        for (let i = 0; i < barCount; i++) {
+          const bp = ((i + 0.5) / barCount) * 100;
+          const active = bp >= pL && bp <= pR;
+          const bh = Math.max(2, (0.06 + 0.88 * peaks[i]) * (h - 2));
+          ctx.fillStyle = active ? "rgba(224,90,87,0.92)" : "rgba(224,90,87,0.22)";
+          ctx.fillRect(i * slot, mid - bh * 0.5, bw, bh);
+        }
+      };
+      const applyRealPeaks = (nextPeaks) => {
+        if (!nextPeaks || nextPeaks.length !== barCount) return;
+        tr._peaks = nextPeaks;
+        peaks = nextPeaks;
+        syncWf();
       };
       const decodePeaksFromFile = async (file) => {
         try {
@@ -4134,14 +4156,14 @@
           const ch0 = buf.getChannelData(0);
           const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
           const step = Math.max(1, Math.floor(ch0.length / barCount));
-          const raw = [];
+          const raw = new Float32Array(barCount);
           let max = 0.001;
           for (let i = 0; i < barCount; i++) {
             let sumSq = 0;
             let pk = 0;
             const start = i * step;
             const end = Math.min(ch0.length, start + step);
-            const stride = Math.max(1, Math.floor((end - start) / 1024));
+            const stride = Math.max(1, Math.floor((end - start) / 512));
             let cnt = 0;
             for (let j = start; j < end; j += stride) {
               const s = ch1 ? (ch0[j] + ch1[j]) * 0.5 : ch0[j];
@@ -4153,9 +4175,11 @@
             const rms = cnt > 0 ? Math.sqrt(sumSq / cnt) : 0;
             const energy = rms * 0.72 + pk * 0.28;
             if (energy > max) max = energy;
-            raw.push(energy);
+            raw[i] = energy;
           }
-          applyRealPeaks(raw.map((v) => Math.pow(Math.max(0, v / max), 0.9)));
+          const norm = new Float32Array(barCount);
+          for (let i = 0; i < barCount; i++) norm[i] = Math.pow(Math.max(0, raw[i] / max), 0.9);
+          applyRealPeaks(norm);
           ctx.close().catch(() => {});
         } catch {}
       };
@@ -4251,7 +4275,8 @@
       const hL = el("div", { class: "rc-wf-h l", title: "Drag start" });
       const hR = el("div", { class: "rc-wf-h r", title: "Drag end" });
       const hHead = el("div", { class: "rc-wf-head", title: "Playhead" });
-      [tgL, tgR, wfSel, wfBars, hL, hR, hHead].forEach((n) => wfWrap.appendChild(n));
+      hHead.innerHTML = `<svg viewBox="0 0 14 78" preserveAspectRatio="none" aria-hidden="true"><line x1="7" y1="0" x2="7" y2="66" stroke="#2563eb" stroke-width="1.8" vector-effect="non-scaling-stroke"/><path d="M7 63 C7 63 2.5 68.5 2.5 72 a4.5 4.5 0 0 0 9 0 C11.5 68.5 7 63 7 63Z" fill="#2563eb"/></svg>`;
+      [tgL, tgR, wfSel, wfCanvas, hL, hR, hHead].forEach((n) => wfWrap.appendChild(n));
 
       const spBtns = [0.5, 1, 1.5, 2].map((sp) => el("button", {
         class: `rc-sp-btn${Math.abs(draft.speed - sp) < 0.01 ? " on" : ""}`,
@@ -4286,10 +4311,7 @@
         tgR.style.left = `${Math.max(6, Math.min(94, pR))}%`;
         tgL.textContent = fmtMMSS(draft.from);
         tgR.textContent = draft.to > 0 ? fmtMMSS(draft.to) : fmtMMSS(effDur);
-        barEls.forEach((b, i) => {
-          const bp = ((i + 0.5) / barCount) * 100;
-          b.classList.toggle("on", bp >= pL && bp <= pR);
-        });
+        drawWfCanvas(pL, pR);
         edNow.textContent = fmtDec(head);
       };
       const syncEd = () => {
@@ -4416,6 +4438,7 @@
         ]),
       ].forEach((n) => popSheet.appendChild(n));
       popSheet.hidden = false;
+      requestAnimationFrame(() => syncWf());
     };
 
     const openVideoInsertPopup = (part, ins) => {
