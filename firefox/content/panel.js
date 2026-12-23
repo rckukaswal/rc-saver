@@ -487,8 +487,8 @@
     const rootEl = document.documentElement;
     if (doSplit) {
       rootEl.style.transition = liveDragging ? "none" : "margin 0.15s ease";
-      rootEl.style.marginRight = state.pos === "right" ? wStr : "";
-      rootEl.style.marginLeft = state.pos === "left" ? wStr : "";
+      rootEl.style.marginRight = state.pos === "right" ? `calc(${wStr} + 16px)` : "";
+      rootEl.style.marginLeft = state.pos === "left" ? `calc(${wStr} + 16px)` : "";
     } else {
       rootEl.style.marginRight = "";
       rootEl.style.marginLeft = "";
