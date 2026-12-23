@@ -457,6 +457,26 @@
 #panel.rc-desktop .rc-conv .rc-ed-mode {
   background: var(--neu);
   border-color: var(--bd);
+  height: 32px;
+  min-height: 0;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+#panel.rc-desktop .rc-home-left > .row input[type="text"],
+#panel.rc-desktop .rc-home-left > .row button,
+#panel.rc-desktop .rc-home-side button#dl,
+#panel.rc-desktop .rc-conv .rc-ed-tab,
+#panel.rc-desktop .rc-conv-acts button,
+#panel.rc-desktop .rc-set-row select,
+#panel.rc-desktop .rc-set-row input[type="number"] {
+  height: 32px !important;
+  min-height: 0 !important;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+#panel.rc-desktop .rc-home-left > .row button.ic {
+  width: 32px !important;
+  padding: 0;
 }
 #panel.rc-desktop .rc-ar > span.ic-b {
   display: none;
