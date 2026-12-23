@@ -203,6 +203,53 @@
 #panel[hidden] {
   display: none !important;
 }
+#big.playing {
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.vid:hover #big.playing {
+  opacity: 1;
+}
+#rc-collapse-tab {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2147483646;
+  width: 34px;
+  padding: 10px 4px;
+  border-radius: 12px 0 0 12px;
+  border: 1px solid var(--bd);
+  border-right: 0;
+  background: var(--surf);
+  box-shadow: -2px 4px 16px rgba(0, 0, 0, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--tx);
+  font: 600 10px/1 system-ui, -apple-system, sans-serif;
+}
+#rc-collapse-tab[hidden] {
+  display: none !important;
+}
+#rc-collapse-tab img {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: block;
+}
+#rc-collapse-tab .c-badge {
+  background: var(--acc);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 99px;
+  min-width: 14px;
+  text-align: center;
+}
 .rc-resize-edge {
   position: absolute;
   top: 12px;

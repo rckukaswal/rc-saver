@@ -276,7 +276,8 @@
     defaultFolderId: "downloads",
     theme: "", // "" system | light | dark
     pos: "right", // left | right | popup
-    panelSize: "compact", // compact | wide | half | custom
+    panelSize: "desktop169", // compact | desktop169 (wide | half | custom disabled for now)
+    collapsed: false,
     panelWidth: 400,
     panelHeight: 610, // 0 = auto/default (610px) or custom px or -1 = full height
     panelHeightPct: 100, // 50..100 when panelSize === "custom"
@@ -481,6 +482,19 @@
 
   const backdrop = el("div", { id: "backdrop", onclick: () => setOpen(false) });
   const panel = el("div", { id: "panel", class: IS_SIDEBAR ? "standalone sidebar" : (STANDALONE ? "standalone" : state.pos), role: "dialog", "aria-label": "RC Saver" });
+  const collapseTab = el("button", {
+    id: "rc-collapse-tab",
+    hidden: true,
+    title: "Expand RC Saver",
+    "aria-label": "Expand RC Saver",
+    onclick: () => {
+      state.collapsed = false;
+      render();
+    },
+  }, [
+    el("img", { src: chrome.runtime.getURL("icons/icon-48.png"), alt: "RC Saver" }),
+    el("span", { id: "rc-ctab-badge", class: "c-badge", hidden: true, text: "0" }),
+  ]);
   const getPanelWidthCss = () => {
     if (state.panelSize === "wide") return "560px";
     if (state.panelSize === "half") return "50vw";
@@ -1548,16 +1562,17 @@
     if (job.status === "paused") return ["paused", "Paused", ""];
     if (job.status === "queued") return ["prep", "Pending", ""];
     if (job.phase === "convert" || job.stage === "converting" || job.stage === "merging") {
-      return ["cv", "Converting", `Step ${totalSteps}/${totalSteps}`];
+      return ["cv", `Converting ${totalSteps}/${totalSteps}`, ""];
     }
     if (job.stage === "preparing" || (!job.speedBps && (job.percent || 0) <= 0)) {
-      return ["prep", "Preparing", `Step 1/${totalSteps}`];
+      return ["prep", `Preparing 1/${totalSteps}`, ""];
     }
     const txt = String(job.statusText || "");
     if (isAud || /\baudio\b/i.test(txt)) {
-      return ["run", "Downloading audio", isAud ? `Step 2/${totalSteps}` : `Step 3/${totalSteps}`];
+      const s = isAud ? 2 : 3;
+      return ["run", `Downloading audio ${s}/${totalSteps}`, ""];
     }
-    return ["run", "Downloading video", `Step 2/${totalSteps}`];
+    return ["run", `Downloading video 2/${totalSteps}`, ""];
   }
 
   function compactSizePair(raw) {
@@ -1678,6 +1693,22 @@
     job.pauseRequested = false;
     job.speedBps = 0;
     job.stage = job.kind === "convert" ? "converting" : "preparing";
+    if (job.stage === "preparing") {
+      const prepStart = Date.now();
+      const prepIv = setInterval(() => {
+        if (job.status !== "running" || job.stage !== "preparing" || job.speedBps > 0 || job.pauseRequested) {
+          clearInterval(prepIv);
+          return;
+        }
+        const elapsed = (Date.now() - prepStart) / 1000;
+        const pct = Math.min(90, Math.round((elapsed / 30) * 90));
+        if (pct > (job.percent || 0)) {
+          job.percent = pct;
+          updateQueueJobDOM(job);
+        }
+        if (pct >= 90) clearInterval(prepIv);
+      }, 400);
+    }
     job.phase = job.kind === "convert" ? "convert" : "download";
     job.statusText = job.kind === "convert" ? "Converting..." : "Preparing...";
     if (state.activeJobId === job.id) {
@@ -2129,6 +2160,15 @@
         }, svgEl("i-set")),
         !STANDALONE ? el("button", {
           class: "ic",
+          "aria-label": "Collapse to right edge",
+          title: "Collapse to side strip",
+          onclick: () => {
+            state.collapsed = true;
+            render();
+          },
+        }, svgEl("i-minus")) : null,
+        !STANDALONE ? el("button", {
+          class: "ic",
           "aria-label": "Close RC Saver",
           title: "Close (Alt+Shift+R)",
           onclick: () => setOpen(false),
@@ -2488,9 +2528,10 @@
     const iconRef = state.pagePlaying ? "#i-pause" : "#i-play";
     if (bigUse) bigUse.setAttribute("href", iconRef);
     if (ppUse) ppUse.setAttribute("href", iconRef);
-    if (big && shadow.getElementById("rc-preview-vid")) {
-      big.style.opacity = state.pagePlaying ? "0" : "1";
-      big.style.pointerEvents = state.pagePlaying ? "none" : "auto";
+    if (big) {
+      big.classList.toggle("playing", Boolean(state.pagePlaying));
+      big.style.opacity = "";
+      big.style.pointerEvents = "auto";
     }
     const muBtn = shadow.getElementById("rc-mu");
     const muUse = shadow.querySelector("#rc-mu use");
@@ -3239,7 +3280,10 @@
             el("input", {
               id: "rc-desk-title",
               type: "text",
-              value: (state.localFile && state.localFile.name) || (state.info && state.info.title) || "",
+              value: (state.localFile && state.localFile.name)
+                || (state.info && state.info.title)
+                || (state.platform === "YouTube" && !STANDALONE ? (document.title || "").replace(/\s*-\s*YouTube$/i, "").trim() : "")
+                || "",
               placeholder: "Video title",
               oninput: (e) => {
                 if (state.info) state.info.title = e.target.value;
@@ -6664,8 +6708,16 @@
     applyPanelSize();
     panel.appendChild(resizeEdge);
     panel.appendChild(resizeBottom);
-    panel.hidden = !state.open;
-    backdrop.classList.toggle("show", !STANDALONE && state.open && state.pos === "popup");
+    panel.hidden = !state.open || state.collapsed;
+    collapseTab.hidden = STANDALONE || !state.open || !state.collapsed;
+    if (!collapseTab.isConnected) shadow.appendChild(collapseTab);
+    const cb = collapseTab.querySelector("#rc-ctab-badge");
+    if (cb) {
+      const act = queueCounts().active;
+      cb.textContent = String(act);
+      cb.hidden = act === 0;
+    }
+    backdrop.classList.toggle("show", !STANDALONE && state.open && !state.collapsed && state.pos === "popup");
 
     viewRoot.appendChild(renderHeader());
 
