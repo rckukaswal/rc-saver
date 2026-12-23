@@ -15,6 +15,7 @@ func TestValidateEditParts(t *testing.T) {
 			},
 			Inserts: []EditInsertSpec{
 				{FileID: "f_xyz789", Place: "after", Volume: 100, Speed: 1, Duration: 3, IsImage: true},
+				{FileID: "f_ovr123", Place: "overlay", Volume: 0, OverlayPos: "tr", OverlaySize: 28, OverlayOpacity: 0.9, IsImage: true},
 			},
 		},
 	}

@@ -28,17 +28,20 @@ type EditAudioTrack struct {
 	Loop    bool    `json:"loop,omitempty"`
 }
 
-// EditInsertSpec defines a video or image clip inserted before/replace/after a marked part.
+// EditInsertSpec defines a video or image clip inserted before/replace/after a marked part, or overlaid (PiP).
 type EditInsertSpec struct {
-	FileID   string  `json:"file_id"`
-	Name     string  `json:"name,omitempty"`
-	IsImage  bool    `json:"is_image,omitempty"`
-	Place    string  `json:"place"`              // "before" | "replace" | "after"
-	From     float64 `json:"from,omitempty"`     // video trim start (s)
-	To       float64 `json:"to,omitempty"`       // video trim end (s), 0 = full
-	Duration float64 `json:"duration,omitempty"` // image duration (s, 1..60)
-	Volume   float64 `json:"volume"`             // 0..150 (%)
-	Speed    float64 `json:"speed,omitempty"`    // 0.5..2.0
+	FileID         string  `json:"file_id"`
+	Name           string  `json:"name,omitempty"`
+	IsImage        bool    `json:"is_image,omitempty"`
+	Place          string  `json:"place"` // "before" | "replace" | "after" | "overlay"
+	From           float64 `json:"from,omitempty"`
+	To             float64 `json:"to,omitempty"`
+	Duration       float64 `json:"duration,omitempty"`
+	Volume         float64 `json:"volume"`
+	Speed          float64 `json:"speed,omitempty"`
+	OverlayPos     string  `json:"overlay_pos,omitempty"`     // "tl" | "tr" | "bl" | "br" | "center"
+	OverlaySize    float64 `json:"overlay_size,omitempty"`    // 10..80 (% width of main video)
+	OverlayOpacity float64 `json:"overlay_opacity,omitempty"` // 0.1..1.0
 }
 
 // EditPartSpec describes one marked range inside Edit Full Video mode.
@@ -118,9 +121,15 @@ func ValidateEditParts(parts []EditPartSpec) error {
 				return errors.New("invalid inserted clip file_id")
 			}
 			switch strings.ToLower(strings.TrimSpace(ins.Place)) {
-			case "before", "replace", "after":
+			case "before", "replace", "after", "overlay":
 			default:
-				return errors.New("insert place must be before, replace, or after")
+				return errors.New("insert place must be before, replace, after, or overlay")
+			}
+			if ins.OverlaySize != 0 && (ins.OverlaySize < 10 || ins.OverlaySize > 80) {
+				return errors.New("overlay size must be between 10 and 80")
+			}
+			if ins.OverlayOpacity != 0 && (ins.OverlayOpacity < 0.1 || ins.OverlayOpacity > 1.0) {
+				return errors.New("overlay opacity must be between 0.1 and 1.0")
 			}
 			if math.IsNaN(ins.Volume) || ins.Volume < 0 || ins.Volume > 150 {
 				return errors.New("insert volume must be between 0 and 150")
@@ -244,7 +253,7 @@ func runEditFullVideo(ctx context.Context, cfg *ConfigStore, tm *ToolManager, ff
 	}
 	scaleFilter := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d,format=yuv420p", w, h, w, h, fps)
 
-	renderMainSlice := func(start, end, speed float64, origVolPct float64, audioTracks []EditAudioTrack) error {
+	renderMainSlice := func(start, end, speed float64, origVolPct float64, audioTracks []EditAudioTrack, overlays []EditInsertSpec) error {
 		if end <= start+0.02 {
 			return nil
 		}
@@ -257,10 +266,11 @@ func runEditFullVideo(ctx context.Context, cfg *ConfigStore, tm *ToolManager, ff
 		cmdArgs := []string{"-y", "-ss", formatFFmpegTimestamp(start), "-to", formatFFmpegTimestamp(end), "-i", inPath}
 
 		var filterParts []string
+		curV := "[vbase]"
 		if math.Abs(speed-1.0) > 0.01 {
-			filterParts = append(filterParts, fmt.Sprintf("[0:v]%s,setpts=%.4f*PTS[vout]", scaleFilter, 1.0/speed))
+			filterParts = append(filterParts, fmt.Sprintf("[0:v]%s,setpts=%.4f*PTS%s", scaleFilter, 1.0/speed, curV))
 		} else {
-			filterParts = append(filterParts, fmt.Sprintf("[0:v]%s[vout]", scaleFilter))
+			filterParts = append(filterParts, fmt.Sprintf("[0:v]%s%s", scaleFilter, curV))
 		}
 
 		var mixLabels []string
@@ -273,12 +283,14 @@ func runEditFullVideo(ctx context.Context, cfg *ConfigStore, tm *ToolManager, ff
 			mixLabels = append(mixLabels, "[aorig]")
 		}
 
+		nextInIdx := 1
 		for ti, tr := range audioTracks {
 			tPath, ok := cfg.ResolveFile(tr.FileID)
 			if !ok {
 				return fmt.Errorf("%s: added audio file not found", ErrFileDenied)
 			}
-			inIdx := ti + 1
+			inIdx := nextInIdx
+			nextInIdx++
 			if tr.Loop {
 				cmdArgs = append(cmdArgs, "-stream_loop", "-1")
 			}
@@ -314,6 +326,58 @@ func runEditFullVideo(ctx context.Context, cfg *ConfigStore, tm *ToolManager, ff
 			filterParts = append(filterParts, fmt.Sprintf("[%d:a]%s%s", inIdx, strings.Join(af, ","), lbl))
 			mixLabels = append(mixLabels, lbl)
 		}
+
+		for oi, ov := range overlays {
+			oPath, ok := cfg.ResolveFile(ov.FileID)
+			if !ok {
+				return fmt.Errorf("%s: overlay file not found", ErrFileDenied)
+			}
+			inIdx := nextInIdx
+			nextInIdx++
+			if ov.IsImage {
+				cmdArgs = append(cmdArgs, "-loop", "1", "-t", formatFFmpegTimestamp(outLen), "-i", oPath)
+			} else {
+				if ov.From > 0 {
+					cmdArgs = append(cmdArgs, "-ss", formatFFmpegTimestamp(ov.From))
+				}
+				if ov.To > ov.From {
+					cmdArgs = append(cmdArgs, "-to", formatFFmpegTimestamp(ov.To))
+				}
+				cmdArgs = append(cmdArgs, "-i", oPath)
+			}
+			szPct := ov.OverlaySize
+			if szPct <= 0 {
+				szPct = 28
+			}
+			op := ov.OverlayOpacity
+			if op <= 0 {
+				op = 1.0
+			}
+			ow := int(math.Round(float64(w) * (szPct / 100.0)))
+			if ow%2 != 0 {
+				ow--
+			}
+			if ow < 24 {
+				ow = 24
+			}
+			ovExpr := "W-w-16:16"
+			switch strings.ToLower(strings.TrimSpace(ov.OverlayPos)) {
+			case "tl":
+				ovExpr = "16:16"
+			case "bl":
+				ovExpr = "16:H-h-16"
+			case "br":
+				ovExpr = "W-w-16:H-h-16"
+			case "center":
+				ovExpr = "(W-w)/2:(H-h)/2"
+			}
+			ovLbl := fmt.Sprintf("[ov%d]", oi)
+			nextV := fmt.Sprintf("[vo%d]", oi)
+			filterParts = append(filterParts, fmt.Sprintf("[%d:v]scale=%d:-2,format=rgba,colorchannelmixer=aa=%.2f%s", inIdx, ow, op, ovLbl))
+			filterParts = append(filterParts, fmt.Sprintf("%s%soverlay=%s:shortest=1%s", curV, ovLbl, ovExpr, nextV))
+			curV = nextV
+		}
+		filterParts = append(filterParts, fmt.Sprintf("%sformat=yuv420p[vout]", curV))
 
 		if len(mixLabels) == 0 {
 			filterParts = append(filterParts, fmt.Sprintf("anullsrc=r=44100:cl=stereo:d=%.3f[aout]", outLen))
@@ -435,18 +499,20 @@ func runEditFullVideo(ctx context.Context, cfg *ConfigStore, tm *ToolManager, ff
 		end := math.Max(start, math.Min(p.End, meta.Duration))
 		if start > cursor+0.02 {
 			emit()
-			if err := renderMainSlice(cursor, start, 1.0, 100.0, nil); err != nil {
+			if err := renderMainSlice(cursor, start, 1.0, 100.0, nil, nil); err != nil {
 				return nil, err
 			}
 		}
 
-		var beforeIns, replaceIns, afterIns []EditInsertSpec
+		var beforeIns, replaceIns, afterIns, overlayIns []EditInsertSpec
 		for _, ins := range p.Inserts {
 			switch strings.ToLower(strings.TrimSpace(ins.Place)) {
 			case "before":
 				beforeIns = append(beforeIns, ins)
 			case "replace":
 				replaceIns = append(replaceIns, ins)
+			case "overlay":
+				overlayIns = append(overlayIns, ins)
 			default:
 				afterIns = append(afterIns, ins)
 			}
@@ -470,7 +536,7 @@ func runEditFullVideo(ctx context.Context, cfg *ConfigStore, tm *ToolManager, ff
 			if p.OriginalVolume != nil {
 				ov = *p.OriginalVolume
 			}
-			if err := renderMainSlice(start, end, p.Speed, ov, p.AudioTracks); err != nil {
+			if err := renderMainSlice(start, end, p.Speed, ov, p.AudioTracks, overlayIns); err != nil {
 				return nil, err
 			}
 		}
@@ -484,7 +550,7 @@ func runEditFullVideo(ctx context.Context, cfg *ConfigStore, tm *ToolManager, ff
 	}
 	if cursor < meta.Duration-0.05 {
 		emit()
-		if err := renderMainSlice(cursor, meta.Duration, 1.0, 100.0, nil); err != nil {
+		if err := renderMainSlice(cursor, meta.Duration, 1.0, 100.0, nil, nil); err != nil {
 			return nil, err
 		}
 	}

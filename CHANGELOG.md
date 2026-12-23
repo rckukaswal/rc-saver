@@ -2,6 +2,14 @@
 
 All notable changes to RC Saver will be documented in this file.
 
+## [1.3.1] - 2026-12-23
+
+### Added
+- **Overlay (PiP) support in `Edit Full Video`:** added **`Overlay`** as a 4th placement option inside **`Trim & place`** (`Before | Replace | After | Overlay`) with **`Position`** (`Top-L`, `Top-R`, `Bot-L`, `Bot-R`, `Center`), **`Size` (`15%–60%`)**, and **`Opacity` (`20%–100%`)**, composited offline by `FFmpeg` (`scale` + `colorchannelmixer` + `overlay`).
+
+### Changed
+- **Polished `Trim & fade` & `Trim & place` popups:** 1-line truncated filename with top-right **`×`** close button (removed duplicate bottom `Close` button), crisp red `12px` slider thumbs with live track fill, and clean bottom action row (`Reset` / `Done`).
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

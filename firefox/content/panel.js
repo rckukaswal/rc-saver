@@ -5,7 +5,7 @@
   window.__RC_SAVER_LOADED__ = true;
 
   const EXTENSION_ID = "rc-saver@rcsaver.local";
-  const APP_VERSION = "1.3.0";
+  const APP_VERSION = "1.3.1";
   const STANDALONE = Boolean(window.__RC_SAVER_STANDALONE__);
   const canUseFSA = STANDALONE && typeof window.showDirectoryPicker === "function";
   const FSA_DB_NAME = "rc-saver-fsa";
@@ -4085,6 +4085,13 @@
           syncEd();
         },
       }, `${sp}×`));
+      const fillTrack = (inp, color = "var(--acc)") => {
+        const min = Number(inp.min || 0);
+        const max = Number(inp.max || 100);
+        const val = Number(inp.value || 0);
+        const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+        inp.style.background = `linear-gradient(90deg, ${color} ${pct}%, var(--bd2) ${pct}%)`;
+      };
       const syncEd = () => {
         volOut.textContent = `${Math.round(draft.volume)}%`;
         fiOut.textContent = `${Number(draft.fade_in).toFixed(1)} s`;
@@ -4093,6 +4100,7 @@
         needB.textContent = `${Math.max(0.5, partLen - draft.offset).toFixed(1)} s`;
         const effTo = draft.to > draft.from ? draft.to : 0;
         clipB.textContent = effTo > 0 ? `${((effTo - draft.from) / draft.speed).toFixed(1)} s` : "Full";
+        fillTrack(volInp); fillTrack(fiInp); fillTrack(foInp); fillTrack(offInp);
       };
       volInp.oninput = () => { draft.volume = Number(volInp.value); syncEd(); };
       fiInp.oninput = () => { draft.fade_in = Number(fiInp.value); syncEd(); };
@@ -4100,8 +4108,17 @@
       offInp.oninput = () => { draft.offset = Number(offInp.value); syncEd(); };
       fromT.onchange = () => { const p = parseMsTime(fromT.value); if (!isNaN(p)) draft.from = Math.max(0, p); syncEd(); };
       toT.onchange = () => { const p = parseMsTime(toT.value); draft.to = (!isNaN(p) && p > draft.from) ? p : 0; syncEd(); };
+      syncEd();
 
-      openSheet(el("b", { class: "rc-sheet-ttl" }, [svgEl("i-music", "i s"), tr.name || "Audio track"]), [
+      popSheet.innerHTML = "";
+      popSheet.appendChild(el("div", { class: "rc-sheet" }, [
+        el("div", { class: "rc-sheet-hd" }, [
+          el("b", { class: "rc-sheet-ttl", title: tr.name || "Audio track" }, [
+            svgEl("i-music", "i s"),
+            el("span", { text: tr.name || "Audio track" }),
+          ]),
+          el("button", { class: "rc-sheet-x", "aria-label": "Close", title: "Close", onclick: closeOverlays }, svgEl("i-cx", "i s")),
+        ]),
         el("div", { class: "rc-ed-meta" }, [
           el("label", { title: "Lock song slice length to part duration" }, [lockCb, "Need ", needB]),
           el("span", {}, ["Clip ", clipB]),
@@ -4114,36 +4131,34 @@
           el("div", { class: "rc-wf-h", style: "left:8%" }),
           el("div", { class: "rc-wf-h", style: "left:92%" }),
         ]),
-        el("div", { class: "row", style: "justify-content:space-between;font-size:11px;color:var(--tx2)" }, [
-          el("span", {}, ["Start ", fromT]),
-          el("span", {}, ["End ", toT]),
-        ]),
         el("div", { class: "rc-sl-row" }, [el("span", { text: "Volume" }), volInp, volOut]),
         el("div", { class: "rc-sl-row" }, [el("span", { text: "Fade in" }), fiInp, fiOut]),
         el("div", { class: "rc-sl-row" }, [el("span", { text: "Fade out" }), foInp, foOut]),
         el("div", { class: "rc-sl-row" }, [el("span", { text: "Enter at" }), offInp, offOut]),
         el("div", { class: "rc-sl-row" }, [el("span", { text: "Speed" }), el("div", { class: "rc-seg-sm" }, spBtns), el("output", { text: "" })]),
         el("label", { style: "display:inline-flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer" }, [loopCb, "Repeat if song is shorter"]),
-      ], [
-        el("button", {
-          onclick: () => {
-            Object.assign(draft, { volume: 100, from: 0, to: 0, offset: 0, fade_in: 1, fade_out: 2, speed: 1, loop: true, lock: false });
-            volInp.value = "100"; fiInp.value = "1"; foInp.value = "2"; offInp.value = "0";
-            fromT.value = "0:00.000"; toT.value = ""; loopCb.checked = true; lockCb.checked = false;
-            spBtns.forEach((b, bi) => b.classList.toggle("on", [0.5, 1, 1.5, 2][bi] === 1));
-            syncEd();
-          },
-        }, "Reset"),
-        el("button", {
-          class: "pri",
-          onclick: () => {
-            Object.assign(tr, draft);
-            closeOverlays();
-            renderEditorCard();
-            renderMarks();
-          },
-        }, "Done"),
-      ]);
+        el("div", { class: "rc-sheet-acts" }, [
+          el("button", {
+            onclick: () => {
+              Object.assign(draft, { volume: 100, from: 0, to: 0, offset: 0, fade_in: 1, fade_out: 2, speed: 1, loop: true, lock: false });
+              volInp.value = "100"; fiInp.value = "1"; foInp.value = "2"; offInp.value = "0";
+              fromT.value = "0:00.000"; toT.value = ""; loopCb.checked = true; lockCb.checked = false;
+              spBtns.forEach((b, bi) => b.classList.toggle("on", [0.5, 1, 1.5, 2][bi] === 1));
+              syncEd();
+            },
+          }, "Reset"),
+          el("button", {
+            class: "pri",
+            onclick: () => {
+              Object.assign(tr, draft);
+              closeOverlays();
+              renderEditorCard();
+              renderMarks();
+            },
+          }, "Done"),
+        ]),
+      ]));
+      popSheet.hidden = false;
     };
 
     const openVideoInsertPopup = (part, ins) => {
@@ -4154,15 +4169,38 @@
         from: ins.from || 0,
         to: ins.to || 0,
         duration: ins.duration || 3,
+        overlay_pos: ins.overlay_pos || "tr",
+        overlay_size: ins.overlay_size || 28,
+        overlay_opacity: typeof ins.overlay_opacity === "number" ? ins.overlay_opacity : 1,
       };
-      const placeVals = [["before", "Before part"], ["replace", "Replace part"], ["after", "After part"]];
+      const placeVals = [["before", "Before"], ["replace", "Replace"], ["after", "After"], ["overlay", "Overlay"]];
+      const ovBox = el("div", { hidden: draft.place !== "overlay", style: "display:grid;gap:6px;background:var(--surf2);border:1px solid var(--bd);border-radius:8px;padding:7px" });
       const placeBtns = placeVals.map(([val, lbl]) => el("button", {
         class: `rc-seg-btn${draft.place === val ? " on" : ""}`,
         onclick: () => {
           draft.place = val;
           placeBtns.forEach((b, bi) => b.classList.toggle("on", placeVals[bi][0] === val));
+          ovBox.hidden = val !== "overlay";
         },
       }, lbl));
+      const ovPosVals = [["tl", "Top-L"], ["tr", "Top-R"], ["bl", "Bot-L"], ["br", "Bot-R"], ["center", "Center"]];
+      const ovPosBtns = ovPosVals.map(([val, lbl]) => el("button", {
+        class: `rc-sp-btn${draft.overlay_pos === val ? " on" : ""}`,
+        onclick: () => {
+          draft.overlay_pos = val;
+          ovPosBtns.forEach((b, bi) => b.classList.toggle("on", ovPosVals[bi][0] === val));
+        },
+      }, lbl));
+      const ovSzInp = el("input", { type: "range", min: "15", max: "60", step: "1", value: String(draft.overlay_size) });
+      const ovSzOut = el("output", { text: `${Math.round(draft.overlay_size)}%` });
+      ovSzInp.oninput = () => { draft.overlay_size = Number(ovSzInp.value); ovSzOut.textContent = `${Math.round(draft.overlay_size)}%`; };
+      const ovOpInp = el("input", { type: "range", min: "20", max: "100", step: "5", value: String(Math.round(draft.overlay_opacity * 100)) });
+      const ovOpOut = el("output", { text: `${Math.round(draft.overlay_opacity * 100)}%` });
+      ovOpInp.oninput = () => { draft.overlay_opacity = Number(ovOpInp.value) / 100; ovOpOut.textContent = `${Math.round(draft.overlay_opacity * 100)}%`; };
+      ovBox.appendChild(el("div", { class: "rc-ovpos-seg" }, ovPosBtns));
+      ovBox.appendChild(el("div", { class: "rc-sl-row" }, [el("span", { text: "Size" }), ovSzInp, ovSzOut]));
+      ovBox.appendChild(el("div", { class: "rc-sl-row" }, [el("span", { text: "Opacity" }), ovOpInp, ovOpOut]));
+
       const volInp = el("input", { type: "range", min: "0", max: "150", step: "1", value: String(draft.volume) });
       const volOut = el("output", { text: `${Math.round(draft.volume)}%` });
       volInp.oninput = () => { draft.volume = Number(volInp.value); volOut.textContent = `${Math.round(draft.volume)}%`; };
@@ -4182,11 +4220,18 @@
       }, `${sp}×`));
 
       const bodyItems = [
-        el("div", { class: "rc-note-orig", text: ins.is_image ? `Image: ${ins.name}` : `Video: ${ins.name}` }),
+        el("div", { class: "rc-sheet-hd" }, [
+          el("b", { class: "rc-sheet-ttl", title: ins.name || "Clip" }, [
+            svgEl("i-film", "i s"),
+            el("span", { text: ins.name || "Clip" }),
+          ]),
+          el("button", { class: "rc-sheet-x", "aria-label": "Close", title: "Close", onclick: closeOverlays }, svgEl("i-cx", "i s")),
+        ]),
         el("div", { style: "display:grid;gap:4px" }, [
           el("span", { style: "font-size:11px;color:var(--tx2);font-weight:600", text: "Place at" }),
           el("div", { class: "rc-place-seg" }, placeBtns),
         ]),
+        ovBox,
       ];
       if (ins.is_image) {
         bodyItems.push(el("div", { class: "rc-sl-row" }, [el("span", { text: "Duration" }), durInp, durOut]));
@@ -4198,15 +4243,15 @@
         bodyItems.push(el("div", { class: "rc-sl-row" }, [el("span", { text: "Volume" }), volInp, volOut]));
         bodyItems.push(el("div", { class: "rc-sl-row" }, [el("span", { text: "Speed" }), el("div", { class: "rc-seg-sm" }, spBtns), el("output", { text: "" })]));
       }
-      bodyItems.push(el("div", { style: "font-size:10.5px;color:var(--tx2)", text: "Resolution & FPS auto-match the main video via FFmpeg." }));
-
-      openSheet(el("b", { class: "rc-sheet-ttl" }, [svgEl("i-film", "i s"), "Trim & place"]), bodyItems, [
+      bodyItems.push(el("div", { class: "rc-sheet-acts" }, [
         el("button", {
           onclick: () => {
-            Object.assign(draft, { place: "after", volume: 100, speed: 1, from: 0, to: 0, duration: 3 });
+            Object.assign(draft, { place: "after", volume: 100, speed: 1, from: 0, to: 0, duration: 3, overlay_pos: "tr", overlay_size: 28, overlay_opacity: 1 });
             volInp.value = "100"; volOut.textContent = "100%"; durInp.value = "3"; durOut.textContent = "3.0 s";
-            fromT.value = "0:00.000"; toT.value = "";
+            ovSzInp.value = "28"; ovSzOut.textContent = "28%"; ovOpInp.value = "100"; ovOpOut.textContent = "100%";
+            fromT.value = "0:00.000"; toT.value = ""; ovBox.hidden = true;
             placeBtns.forEach((b, bi) => b.classList.toggle("on", placeVals[bi][0] === "after"));
+            ovPosBtns.forEach((b, bi) => b.classList.toggle("on", ovPosVals[bi][0] === "tr"));
             spBtns.forEach((b, bi) => b.classList.toggle("on", [0.5, 1, 1.5, 2][bi] === 1));
           },
         }, "Reset"),
@@ -4219,7 +4264,10 @@
             renderMarks();
           },
         }, "Done"),
-      ]);
+      ]));
+      popSheet.innerHTML = "";
+      popSheet.appendChild(el("div", { class: "rc-sheet" }, bodyItems));
+      popSheet.hidden = false;
     };
 
     const editorCard = el("div", { class: "rc-edcard" });
@@ -4298,7 +4346,7 @@
         if (part.inserts && part.inserts.length) {
           const list = el("div", { class: "rc-ed-list" });
           part.inserts.forEach((ins, idx) => {
-            const pLbl = { before: "Before", replace: "Replace", after: "After" }[ins.place] || "After";
+            const pLbl = { before: "Before", replace: "Replace", after: "After", overlay: "Overlay" }[ins.place] || "After";
             const dLbl = ins.is_image ? ` · ${Number(ins.duration || 3).toFixed(0)}s` : "";
             list.appendChild(el("div", { class: "rc-vr" }, [
               el("span", { class: "ic-b", style: "color:var(--blue)" }, svgEl("i-film", "i s")),
@@ -4564,6 +4612,9 @@
               duration: ins.duration || 3,
               volume: typeof ins.volume === "number" ? ins.volume : 100,
               speed: ins.speed || 1,
+              overlay_pos: ins.overlay_pos || "tr",
+              overlay_size: ins.overlay_size || 28,
+              overlay_opacity: typeof ins.overlay_opacity === "number" ? ins.overlay_opacity : 1,
             })),
           }));
           const convertArgs = {
