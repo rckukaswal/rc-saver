@@ -176,11 +176,19 @@
   left: auto;
   right: auto;
   transform: none;
-  width: min(1120px, 100%);
-  height: calc(100vh - 28px);
-  max-width: 100%;
+  width: min(100%, calc((100vh - 28px) * 16 / 9));
+  max-width: 1120px;
+  aspect-ratio: 16 / 9;
+  height: auto;
   max-height: calc(100vh - 28px);
   margin: 0 auto;
+}
+#panel.rc-169 {
+  width: min(960px, calc(100vw - 28px), calc((100vh - 28px) * 16 / 9)) !important;
+  height: auto !important;
+  aspect-ratio: 16 / 9;
+  max-width: calc(100vw - 28px);
+  max-height: calc(100vh - 28px);
 }
 #panel.standalone.sidebar {
   width: 100%;
@@ -247,9 +255,10 @@
   background: transparent;
   transition: background 0.15s ease;
 }
-.rc-resize-b:hover::after,
-.rc-resize-b.dragging::after {
-  background: var(--bd2);
+/* Resize handles disabled while sizes are locked to Default & 16:9 Desktop */
+.rc-resize-edge,
+.rc-resize-b {
+  display: none !important;
 }
 /* Clean grouped Appearance settings card */
 .rc-set-grp { margin-top: 14px; }

@@ -489,41 +489,25 @@
   };
   const isYouTubeHost = () => /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i.test(location.hostname || "");
   const applyLayoutClass = () => {
-    panel.classList.toggle("rc-desktop", state.layoutMode === "desktop");
+    const is169 = STANDALONE || state.panelSize === "desktop169";
+    panel.classList.toggle("rc-169", !STANDALONE && state.panelSize === "desktop169");
+    panel.classList.toggle("rc-desktop", is169 && !IS_SIDEBAR);
     panel.classList.toggle("rc-mobile", state.layoutMode === "mobile");
   };
   const applyPanelSize = () => {
     applyLayoutClass();
     if (STANDALONE) return;
-    const wStr = getPanelWidthCss();
-    panel.style.width = wStr;
-    if (state.panelSize === "custom" && state.panelHeightPct >= 50) {
-      panel.style.height = `calc(${Math.min(100, state.panelHeightPct)}vh - 28px)`;
-    } else if (state.panelHeight === -1) {
-      panel.style.height = "calc(100vh - 28px)";
-    } else if (state.panelHeight > 0) {
-      const maxH = Math.max(420, window.innerHeight - 28);
-      panel.style.height = `${Math.max(420, Math.min(maxH, state.panelHeight))}px`;
+    if (state.panelSize === "desktop169") {
+      panel.style.width = "";
+      panel.style.height = "";
     } else {
+      panel.style.width = "400px";
       panel.style.height = "610px";
     }
-    const doSplit = Boolean(
-      state.open
-      && state.displayMode === "overlay"
-      && state.splitSafeSites
-      && !isYouTubeHost()
-      && (state.pos === "left" || state.pos === "right")
-    );
-    panel.classList.toggle("split", doSplit);
+    panel.classList.remove("split");
     const rootEl = document.documentElement;
-    if (doSplit) {
-      const gap = `calc(${wStr} + 16px)`;
-      rootEl.style.marginRight = state.pos === "right" ? gap : "";
-      rootEl.style.marginLeft = state.pos === "left" ? gap : "";
-    } else {
-      rootEl.style.marginRight = "";
-      rootEl.style.marginLeft = "";
-    }
+    rootEl.style.marginRight = "";
+    rootEl.style.marginLeft = "";
     rootEl.style.removeProperty("--rc-split-w");
     const oldSplit = document.getElementById("rc-saver-split-style");
     if (oldSplit) oldSplit.remove();
@@ -6177,56 +6161,15 @@
                   render();
                 },
               }, [
-                el("option", { value: "compact", selected: state.panelSize === "compact", text: "Compact" }),
-                el("option", { value: "wide", selected: state.panelSize === "wide", text: "Wide" }),
-                el("option", { value: "half", selected: state.panelSize === "half", text: "Half" }),
-                el("option", { value: "custom", selected: state.panelSize === "custom", text: "Custom" }),
+                el("option", { value: "compact", selected: state.panelSize !== "desktop169", text: "Default (400×610)" }),
+                el("option", { value: "desktop169", selected: state.panelSize === "desktop169", text: "16:9 Desktop" }),
+                // Extra sizes temporarily disabled — kept for later:
+                // el("option", { value: "wide", text: "Wide" }),
+                // el("option", { value: "half", text: "Half" }),
+                // el("option", { value: "custom", text: "Custom" }),
               ]),
             ]) : null,
-            (!STANDALONE && state.displayMode === "overlay" && state.panelSize === "custom") ? el("div", { class: "rc-set-row" }, [
-              el("span", { text: "Width (px)" }),
-              el("input", {
-                type: "number",
-                min: "380",
-                max: "1200",
-                step: "10",
-                value: String(state.panelWidth || 400),
-                onchange: (e) => {
-                  const w = Math.round(Math.max(380, Math.min(1200, Number(e.target.value) || 400)));
-                  state.panelWidth = w;
-                  applyPanelSize();
-                  savePref({ rc_panel_width: w });
-                },
-              }),
-            ]) : null,
-            (!STANDALONE && state.displayMode === "overlay" && state.panelSize === "custom") ? el("div", { class: "rc-set-row" }, [
-              el("span", { text: "Height (%)" }),
-              el("input", {
-                type: "number",
-                min: "50",
-                max: "100",
-                step: "5",
-                value: String(state.panelHeightPct || 100),
-                onchange: (e) => {
-                  const h = Math.round(Math.max(50, Math.min(100, Number(e.target.value) || 100)));
-                  state.panelHeightPct = h;
-                  applyPanelSize();
-                  savePref({ rc_panel_height_pct: h });
-                },
-              }),
-            ]) : null,
-            (!STANDALONE && state.displayMode === "overlay") ? el("label", { class: "rc-set-row", style: "cursor:pointer" }, [
-              el("span", { text: "Split compatible sites" }),
-              el("input", {
-                type: "checkbox",
-                checked: state.splitSafeSites,
-                onchange: (e) => {
-                  state.splitSafeSites = e.target.checked;
-                  applyPanelSize();
-                  savePref({ rc_split_safe: state.splitSafeSites });
-                },
-              }),
-            ]) : null,
+            // Custom Width/Height & Split compatible sites temporarily disabled — kept for later.
           ]),
         ]),
         el("div", { class: "rc-set-grp" }, [
