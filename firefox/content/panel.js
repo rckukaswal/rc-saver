@@ -5781,6 +5781,9 @@
           selBar.appendChild(el("button", { class: "ic", title: "Convert selected", "aria-label": "Convert selected", onclick: () => openBatchConvertSheet(picked) }, svgEl("i-ref", "i s")));
         }
         selBar.appendChild(el("button", { class: "ic", title: "Clear from list", "aria-label": "Clear from list", onclick: () => dropHistoryItems([...state.selectedIds]) }, svgEl("i-broom", "i s")));
+        if (hasDonePicked) {
+          selBar.appendChild(el("button", { class: "ic", title: "Delete files", "aria-label": "Delete files", onclick: () => openDeleteConfirmSheet(picked.filter((x) => x.status === "done" && !state.missingIds.has(x.id))) }, svgEl("i-trash", "i s")));
+        }
         selBar.appendChild(el("button", { class: "ic", title: "Copy links", "aria-label": "Copy links", onclick: () => copyLinksSheet(picked) }, svgEl("i-link", "i s")));
       }
     }
@@ -6180,7 +6183,7 @@
         selBar.appendChild(el("button", { class: "sm", onclick: () => { if (allSel) state.selectedIds.clear(); else doneItems.forEach((x) => state.selectedIds.add(x.id)); renderQueueBody(); } }, allSel ? "Deselect all" : `Select all (${doneItems.length})`));
         selBar.appendChild(el("button", { class: "ic", title: "Convert selected", "aria-label": "Convert selected", onclick: () => openBatchConvertSheet(picked) }, svgEl("i-ref", "i s")));
         selBar.appendChild(el("button", { class: "ic", title: "Copy links", "aria-label": "Copy links", onclick: () => copyLinksSheet(picked) }, svgEl("i-link", "i s")));
-        selBar.appendChild(el("button", { class: "ic", title: "Remove from list", "aria-label": "Remove from list", onclick: () => dropHistoryItems([...state.selectedIds]) }, svgEl("i-minus", "i s")));
+        selBar.appendChild(el("button", { class: "ic", title: "Clear from list", "aria-label": "Clear from list", onclick: () => dropHistoryItems([...state.selectedIds]) }, svgEl("i-broom", "i s")));
       }
     }
 
@@ -6287,7 +6290,7 @@
           el("td", { class: "t-act" }, [
             el("button", { class: "t-act-btn", title: "Open folder", "aria-label": "Open folder", onclick: () => helperCmd("show_file", { folder_id: it.folder_id || state.defaultFolderId, file: it.file || "" }) }, svgEl("i-folder", "i s")),
             it.url ? el("button", { class: "t-act-btn", title: "Copy link", "aria-label": "Copy link", onclick: () => navigator.clipboard.writeText(it.url).then(() => showToast("Link copied", "ok")).catch(() => {}) }, svgEl("i-link", "i s")) : null,
-            el("button", { class: "t-act-btn", title: "Remove from list", "aria-label": "Remove from list", onclick: () => dropHistoryItems([it.id]) }, svgEl("i-trash", "i s")),
+            el("button", { class: "t-act-btn", title: "Clear from list", "aria-label": "Clear from list", onclick: () => dropHistoryItems([it.id]) }, svgEl("i-broom", "i s")),
           ]),
         ]));
       });
