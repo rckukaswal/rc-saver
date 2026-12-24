@@ -927,8 +927,20 @@
 
   function findPageVideo() {
     if (STANDALONE) return null;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
     const vids = Array.from(document.querySelectorAll("video")).filter((v) => v.readyState >= 1 || v.currentSrc);
-    vids.sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight));
+    if (vids.length === 0) return null;
+    const score = (v) => {
+      const r = v.getBoundingClientRect();
+      if (r.width < 20 || r.height < 20) return 0;
+      const ovW = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0));
+      const ovH = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
+      const visArea = ovW * ovH;
+      const playingBoost = (!v.paused && visArea > 0) ? 1.8 : 1;
+      return visArea * playingBoost + (r.width * r.height * 0.01);
+    };
+    vids.sort((a, b) => score(b) - score(a));
     return vids[0] || null;
   }
 
@@ -2916,6 +2928,17 @@
 
   function readYouTubeLiveMeta(rawBypass = false) {
     if (STANDALONE || state.platform !== "YouTube" || state.src !== "tab") return { title: "", channel: "" };
+    const isYtMusic = /music\.youtube\.com$/i.test(location.hostname);
+    if (isYtMusic) {
+      const tEl = document.querySelector("ytmusic-player-bar .title.ytmusic-player-bar, ytmusic-player-bar yt-formatted-string.title");
+      const rawDom = (tEl && tEl.textContent ? tEl.textContent : "").trim();
+      const rawTab = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube Music$/i, "").trim();
+      const title = /^youtube(\s+music)?$/i.test(rawDom) ? (/^youtube(\s+music)?$/i.test(rawTab) ? "" : rawTab) : (rawDom || (/^youtube(\s+music)?$/i.test(rawTab) ? "" : rawTab));
+      const bEl = document.querySelector("ytmusic-player-bar .byline.ytmusic-player-bar, ytmusic-player-bar span.subtitle");
+      const rawByline = (bEl && bEl.textContent ? bEl.textContent : "").trim();
+      const channel = rawByline ? rawByline.split("•")[0].trim() : "";
+      return { title, channel };
+    }
     const flexy = document.querySelector("ytd-watch-flexy");
     const flexyVid = flexy ? (flexy.getAttribute("video-id") || "") : "";
     const curVid = state.ytVideoId || extractYouTubeId(state.url);
@@ -3262,7 +3285,7 @@
     vidChildren.push(ctl);
 
     const ytOwnerImg = (state.platform === "YouTube" && !STANDALONE)
-      ? document.querySelector("#owner ytd-video-owner-renderer img#img, ytd-video-owner-renderer #avatar img")
+      ? document.querySelector("#owner ytd-video-owner-renderer img#img, ytd-video-owner-renderer #avatar img, ytmusic-player-bar .thumbnail-image-wrapper img, ytmusic-player-bar img.image")
       : null;
     const ytAvatarSrc = (ytOwnerImg && ytOwnerImg.src && /^https?:\/\//i.test(ytOwnerImg.src)) ? ytOwnerImg.src : "";
     const chRow = state.platform === "YouTube"
@@ -3470,24 +3493,6 @@
         ]),
         el("div", { class: "rc-home-side" }, [
           el("p", { class: "rc-home-ttl-lbl", text: "Download settings" }),
-          el("div", { class: "rc-home-desk-ttl" }, [
-            el("label", { for: "rc-desk-title", text: "Title" }),
-            el("input", {
-              id: "rc-desk-title",
-              type: "text",
-              value: (() => {
-                if (state.localFile && state.localFile.name) return state.localFile.name;
-                const ytLive = readYouTubeLiveMeta();
-                const infoTitle = (state.info && state.info.title) || "";
-                if (ytLive.title && (state.isRadioMix || !infoTitle || /^Mix\s*-\s*/i.test(infoTitle))) return ytLive.title;
-                return infoTitle || ytLive.title || "";
-              })(),
-              placeholder: "Video title",
-              oninput: (e) => {
-                if (state.info) state.info.title = e.target.value;
-              },
-            }),
-          ]),
           state.mediaType !== "wa" ? el("div", { class: "grid3" }, [
             el("div", {}, [el("label", { class: "t", for: "rc-type", text: "Type" }), typeSelect]),
             el("div", {}, [el("label", { class: "t", for: "rc-f", text: "Format" }), fmtSelect]),
