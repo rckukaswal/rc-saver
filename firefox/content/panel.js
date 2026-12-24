@@ -716,10 +716,11 @@
       const listMatch = u.match(/[?&]list=([^&#]+)/i);
       const listId = listMatch ? listMatch[1] : "";
       const isRadioMix = /^(RD|UL|WL|LL)/i.test(listId);
-      const hasList = Boolean(listId) && !isRadioMix;
+      const isPlaylistPath = /\/playlist\b/i.test(u);
       const hasVid = /[?&]v=|youtu\.be\/|\/shorts\/|\/live\//i.test(u);
+      const hasList = Boolean(listId) && (!isRadioMix || isPlaylistPath || !hasVid);
       if (!hasList && !hasVid) return { type: "bad", platform: "", isRadioMix: false };
-      return { type: hasList ? "list" : "video", platform: "YouTube", isRadioMix };
+      return { type: hasList ? "list" : "video", platform: "YouTube", isRadioMix: isRadioMix && hasVid && !isPlaylistPath };
     }
     if (/web\.whatsapp\.com/i.test(u)) return { type: "wa", platform: "WhatsApp Web", isRadioMix: false };
     if (/(^|\/\/|\.)(x|twitter)\.com/i.test(u)) return { type: "video", platform: "X", isRadioMix: false };
@@ -3060,8 +3061,8 @@
     const rawTab = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube$/i, "").trim();
     const tabTitle = /^youtube$/i.test(rawTab) ? "" : rawTab;
     let title = domTitle || tabTitle;
-    const chEl = document.querySelector("#owner ytd-video-owner-renderer #channel-name a, #owner ytd-channel-name #text a, ytd-video-owner-renderer #channel-name yt-formatted-string, #upload-info #channel-name a");
-    let channel = (chEl && chEl.textContent ? chEl.textContent : "").trim();
+    const chEl = document.querySelector("#owner ytd-video-owner-renderer #channel-name a, #owner ytd-video-owner-renderer #attributed-channel-name a, #owner ytd-video-owner-renderer #attributed-channel-name, #owner ytd-channel-name #text a, ytd-video-owner-renderer #channel-name yt-formatted-string, #upload-info #channel-name a, #upload-info ytd-channel-name #text");
+    let channel = (chEl && chEl.textContent ? chEl.textContent : "").replace(/\s+/g, " ").trim();
     if (!rawBypass && state.prevYtTitle && title === state.prevYtTitle) {
       title = "";
       if (state.prevYtChannel && channel === state.prevYtChannel) channel = "";
