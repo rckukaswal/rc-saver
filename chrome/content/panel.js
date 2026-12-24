@@ -1591,6 +1591,7 @@
     if (/http error 429|too many requests/i.test(s)) return "Rate limited (wait)";
     if (/timed?\s*out/i.test(s)) return "Timed out (retry)";
     if (/sign in|login|cookies/i.test(s)) return "Login required";
+    if (/restricted|workspace administrator|age[- ]?restricted/i.test(s)) return "Restricted (try login)";
     if (/unavailable|private|removed/i.test(s)) return "Video unavailable";
     if (/cancelled|canceled/i.test(s)) return "Cancelled";
     return s.length > 36 ? `${s.slice(0, 35)}…` : s;
@@ -1817,6 +1818,14 @@
         historyEntry.trim_end = job.convertArgs.trim ? job.convertArgs.trim.end : null;
         historyEntry.convert_mode = job.convertArgs.mode || "";
       }
+      if (job.url) {
+        const staleIds = state.history
+          .filter((h) => h && h.url === job.url && (h.status === "failed" || h.status === "cancelled"))
+          .map((h) => h.id);
+        if (staleIds.length > 0) {
+          await bgSend({ type: "RC_HISTORY_REMOVE", ids: staleIds });
+        }
+      }
       const hRes = await bgSend({
         type: "RC_HISTORY_ADD",
         entry: historyEntry,
@@ -1840,6 +1849,14 @@
         job.status = errCode === "CANCELLED" ? "cancelled" : "failed";
         job.error = errMsg;
         job.statusText = errCode === "CANCELLED" ? "Cancelled" : `Failed: ${errMsg}`;
+        if (job.status === "failed" && job.url) {
+          const dupFailIds = state.history
+            .filter((h) => h && h.url === job.url && h.status === "failed")
+            .map((h) => h.id);
+          if (dupFailIds.length > 0) {
+            await bgSend({ type: "RC_HISTORY_REMOVE", ids: dupFailIds });
+          }
+        }
         const hRes = await bgSend({
           type: "RC_HISTORY_ADD",
           entry: {
