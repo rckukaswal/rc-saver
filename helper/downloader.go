@@ -751,10 +751,23 @@ func buildYTDLPArgs(ytArgs DownloadArgs, kind, ext, folderPath, ffDir, denoPath,
 	qNorm := strings.ToLower(strings.TrimSpace(ytArgs.Quality))
 	if ytArgs.Trim != nil {
 		qTag = fmt.Sprintf(" [clip %s-%s]", compactClipTime(ytArgs.Trim.Start), compactClipTime(ytArgs.Trim.End))
-	} else if kind == "audio" && qNorm != "" && qNorm != "best" && qNorm != "lossless" {
-		qTag = fmt.Sprintf(" [%sk]", qNorm)
-	} else if kind == "video" && qNorm != "" && qNorm != "best" {
-		qTag = fmt.Sprintf(" [%s]", qNorm)
+	} else if kind == "audio" && qNorm != "" && qNorm != "best" && qNorm != "original" && qNorm != "lossless" {
+		qTag = fmt.Sprintf(" (%sk)", qNorm)
+	} else if kind == "video" && qNorm != "" && qNorm != "best" && qNorm != "original" {
+		switch qNorm {
+		case "4320p":
+			qTag = " (8K)"
+		case "2160p":
+			qTag = " (4K)"
+		case "1440p":
+			qTag = " (2K)"
+		case "1080p":
+			qTag = " (FHD)"
+		case "720p":
+			qTag = " (HD)"
+		default:
+			qTag = fmt.Sprintf(" (%s)", qNorm)
+		}
 	}
 	cmdArgs := []string{
 		"--ignore-config",
@@ -767,12 +780,11 @@ func buildYTDLPArgs(ytArgs DownloadArgs, kind, ext, folderPath, ffDir, denoPath,
 		"--http-chunk-size", "10M",
 		"--concurrent-fragments", strconv.Itoa(frags),
 		"--windows-filenames",
-		"--trim-filenames", "120",
 		"--progress-template", "download:RCSAVER|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.status)s",
 		"--progress-template", "postprocess:RCSAVER_PP|%(progress.status)s|%(progress.postprocessor)s",
 		"--postprocessor-args", "ffmpeg:-stats -loglevel warning",
 		"--print", "after_move:RCSAVER_FILE|%(filepath)s",
-		"--output", filepath.Join(folderPath, "%(title)s [%(id)s]"+qTag+".%(ext)s"),
+		"--output", filepath.Join(folderPath, "%(title).180B"+qTag+".%(ext)s"),
 	}
 	if ffDir != "" {
 		cmdArgs = append(cmdArgs, "--ffmpeg-location", ffDir)

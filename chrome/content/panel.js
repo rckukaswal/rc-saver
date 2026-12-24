@@ -3053,7 +3053,7 @@
         avImg.src = ytOwnerImg.src;
       }
     };
-    [250, 700, 1400, 2500, 4000].forEach((ms) => {
+    [80, 250, 700, 1400, 2500, 4000].forEach((ms) => {
       ytMetaTimers.push(setTimeout(syncOnce, ms));
     });
   }
