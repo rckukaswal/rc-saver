@@ -2547,13 +2547,15 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
 .fl-card-dur {
   position: absolute;
   right: 7px;
-  bottom: 6px;
-  font-size: 10.5px;
+  bottom: 7px;
+  font-size: 10px;
   font-weight: 700;
-  padding: 0;
-  background: transparent;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: #fff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.85);
   z-index: 2;
 }
 .rc-info-tbl {
@@ -2627,9 +2629,11 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
 }
 .fl-card-kind {
   position: absolute;
-  bottom: 7px;
-  left: 8px;
-  background: rgba(109, 40, 217, 0.88);
+  top: 7px;
+  right: 7px;
+  background: rgba(109, 40, 217, 0.85);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: #fff;
   z-index: 2;
 }
@@ -2765,15 +2769,17 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
 .selecting .fl-card-cb { opacity: 1; }
 .fl-card-top .fl-card-tag {
   position: absolute;
-  top: 6px;
-  right: 7px;
-  font-size: 10px;
+  bottom: 7px;
+  left: 7px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  padding: 0;
-  background: transparent;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   color: #fff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.85);
   text-transform: uppercase;
   white-space: nowrap;
   z-index: 2;
