@@ -651,7 +651,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 0 10px;
+  padding: 0 0 6px;
   border-bottom: 0 !important;
 }
 #panel.rc-desktop .fl-bar select {
@@ -2602,7 +2602,7 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   grid-auto-rows: max-content;
   gap: 10px;
-  padding: 12px;
+  padding: 4px 12px 12px;
   align-content: start;
   overflow-y: auto;
 }

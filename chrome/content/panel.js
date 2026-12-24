@@ -3564,7 +3564,10 @@
     const foot = footEl || shadow.getElementById("rc-fl-foot");
     if (!foot) return;
     foot.innerHTML = "";
-    const txt = state.fileFooterMsg || getDefaultFolderLabel();
+    const hasMsg = Boolean(state.fileFooterMsg || state.undoSnapshot);
+    foot.hidden = !hasMsg;
+    if (!hasMsg) return;
+    const txt = state.fileFooterMsg || "";
     foot.appendChild(el("span", { class: "grow", text: txt, title: txt }));
     if (state.undoSnapshot) {
       foot.appendChild(el("button", {
