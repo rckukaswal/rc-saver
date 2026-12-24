@@ -5839,22 +5839,25 @@
         : (isAud ? "Audio" : "Video");
     const vidStr = [item.video_codec, item.video_bitrate, item.fps].filter(Boolean).join(" · ");
     const audStr = [item.audio_codec, item.audio_bitrate].filter(Boolean).join(" · ");
+    const cleanQuality = (resLbl && resLbl !== "best" && resLbl !== "original") ? resLbl : "";
+    const mediaLine = isAud
+      ? [typeLbl, fmtTag, item.audio_bitrate || cleanQuality].filter(Boolean).join(" · ")
+      : [typeLbl, fmtTag, cleanQuality, item.aspect_ratio].filter(Boolean).join(" · ");
+    const srcLine = [srcName, item.author].filter(Boolean).join(" · ");
+    const singerVal = (item.singer && item.singer !== item.author) ? item.singer : "";
     const rows = [
       ["Title", item.title || item.file || "Untitled"],
-      ["Source", srcName || "—"],
-      ["Channel / Author", item.author || "—"],
-      ["Type", typeLbl],
-      ["Format", fmtTag || "—"],
-      ["Quality", resLbl || (item.quality || "—")],
-      ["Aspect ratio", item.aspect_ratio || "—"],
-      ["Length", item.duration > 0 ? fmtMMSS(item.duration) : "—"],
-      ["Video stream", vidStr || "—"],
-      ["Audio stream", audStr || "—"],
-      ["File size", humanSize(item.size_bytes) || "—"],
-      ["File name", item.file || "—"],
-      ["Folder", item.folder_label || item.folder_id || "—"],
-      ["Downloaded", item.timestamp ? new Date(item.timestamp).toLocaleString() : "—"],
-    ];
+      ["Source", srcLine],
+      ["Singer", singerVal],
+      ["Media", mediaLine],
+      ["Length", item.duration > 0 ? fmtMMSS(item.duration) : ""],
+      ["Video stream", isAud ? "" : vidStr],
+      ["Audio stream", audStr],
+      ["File size", humanSize(item.size_bytes)],
+      ["File name", item.file],
+      ["Folder", item.folder_label || item.folder_id],
+      ["Downloaded", item.timestamp ? new Date(item.timestamp).toLocaleString() : ""],
+    ].filter(([, v]) => Boolean(v));
     const tbl = el("div", { class: "rc-info-tbl" }, rows.map(([k, v]) => el("div", { class: "rc-info-row" }, [
       el("span", { class: "rc-info-k", text: k }),
       el("span", { class: "rc-info-v", text: v, title: v }),
@@ -5866,7 +5869,17 @@
       ]));
     }
     openSheet("Media Details", [tbl], [
-      item.url ? el("button", { class: "pri", onclick: () => { copyLinksSheet([item]); } }, "Copy URL") : null,
+      item.url ? el("button", {
+        class: "pri",
+        onclick: async () => {
+          try {
+            await navigator.clipboard.writeText(item.url);
+            showToast("URL copied!", "ok", 2000);
+          } catch {
+            showToast("Could not copy URL", "err", 2200);
+          }
+        },
+      }, "Copy URL") : null,
     ]);
   }
 
