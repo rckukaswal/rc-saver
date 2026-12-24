@@ -2700,30 +2700,23 @@
 
     return el("div", { class: "box" }, [
       el("div", { class: "ph" }, [
-        el("div", { class: "row", style: "min-width:0" }, [
-          el("button", { class: "sm", onclick: () => { state.playlistOpen = false; render(); } }, [svgEl("i-back", "i s"), "Player"]),
-          el("b", { text: `Playlist · ${entries.length} videos` }),
-        ]),
-        el("div", { class: "row" }, [
-          el("button", { class: `ic ${state.playlistView === "list" ? "on" : ""}`, "aria-label": "List view", onclick: () => { state.playlistView = "list"; render(); } }, svgEl("i-list", "i s")),
-          el("button", { class: `ic ${state.playlistView === "grid" ? "on" : ""}`, "aria-label": "Thumbnail view", onclick: () => { state.playlistView = "grid"; render(); } }, svgEl("i-grid", "i s")),
-        ]),
-      ]),
-      el("div", { class: "ph" }, [
-        el("label", { class: "row", style: "cursor:pointer" }, [
-          el("input", {
-            type: "checkbox",
-            checked: allSelected,
-            onchange: (e) => {
-              state.playlistSelected = entries.map(() => e.target.checked);
-              render();
-            },
-          }),
-          "Select all",
-        ]),
-        el("span", { class: "q-par" }, [
-          "Parallel:",
+        el("div", { class: "row", style: "min-width:0;gap:10px" }, [
+          el("button", { class: "sm", onclick: () => { state.playlistOpen = false; render(); } }, [svgEl("i-back", "i s"), "Back"]),
+          el("label", { class: "row", style: "cursor:pointer;gap:5px;white-space:nowrap", title: "Select all" }, [
+            el("input", {
+              type: "checkbox",
+              checked: allSelected,
+              "aria-label": "Select all",
+              onchange: (e) => {
+                state.playlistSelected = entries.map(() => e.target.checked);
+                render();
+              },
+            }),
+            el("span", { style: "color:var(--tx2);font-weight:600", text: `${selectedCount}/${entries.length}` }),
+          ]),
           el("select", {
+            class: "pl-par-sel",
+            title: "Parallel downloads",
             "aria-label": "Parallel downloads",
             onchange: (e) => {
               state.parallelCount = Math.max(1, Math.min(6, Number(e.target.value) || 4));
@@ -2732,7 +2725,10 @@
             },
           }, [1, 2, 3, 4, 5, 6].map((n) => el("option", { value: String(n), selected: state.parallelCount === n, text: `${n}x` }))),
         ]),
-        el("span", { style: "color:var(--tx2)", text: `${selectedCount}/${entries.length}` }),
+        el("div", { class: "row", style: "gap:4px" }, [
+          el("button", { class: `ic ${state.playlistView === "list" ? "on" : ""}`, "aria-label": "List view", onclick: () => { state.playlistView = "list"; render(); } }, svgEl("i-list", "i s")),
+          el("button", { class: `ic ${state.playlistView === "grid" ? "on" : ""}`, "aria-label": "Thumbnail view", onclick: () => { state.playlistView = "grid"; render(); } }, svgEl("i-grid", "i s")),
+        ]),
       ]),
       listEl,
     ]);
