@@ -459,6 +459,7 @@
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01" stroke-width="2.2"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.84c.85 0 1.7.12 2.5.34 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.59.69.49A10.27 10.27 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
@@ -2444,6 +2445,20 @@
 
   function renderSetup() {
     const doneCount = state.tools.filter((t) => t.state === "done").length;
+    const TOOL_META = {
+      "yt-dlp": {
+        url: "https://github.com/yt-dlp/yt-dlp",
+        info: "Downloads videos & audio directly from YouTube, Instagram, and 1000+ sites.",
+      },
+      ffmpeg: {
+        url: "https://github.com/FFmpeg/FFmpeg",
+        info: "Merges separate video + audio, converts formats (MP4/MP3), and trims clips.",
+      },
+      deno: {
+        url: "https://github.com/denoland/deno",
+        info: "Required by yt-dlp to safely read YouTube player scripts — no browser data shared.",
+      },
+    };
     const rows = state.tools.map((t) => {
       let right;
       if (t.state === "done") {
@@ -2460,8 +2475,21 @@
       } else {
         right = el("span", { style: "color:var(--tx2)", text: "Waiting" });
       }
+      const meta = TOOL_META[t.name] || {};
       return el("div", { class: "tool-row" }, [
-        el("div", {}, [el("b", { text: t.name }), el("small", { text: t.description })]),
+        el("div", { style: "min-width:0;flex:1" }, [
+          el("div", { class: "tool-hd" }, [
+            el("b", { text: t.name }),
+            meta.url ? el("a", {
+              class: "tool-gh",
+              href: meta.url,
+              target: "_blank",
+              rel: "noopener noreferrer",
+              title: `View ${t.name} on GitHub`,
+            }, [svgEl("i-github", "i s"), "GitHub"]) : null,
+          ]),
+          el("small", { text: meta.info || t.description }),
+        ]),
         right,
       ]);
     });
@@ -2470,16 +2498,32 @@
       el("div", { style: "text-align:center" }, [
         el("div", { class: "big warn" }, svgEl("i-load", "i lg spin")),
         el("h3", { text: "Setting up tools" }),
-        el("p", { text: `Step ${Math.min(3, doneCount + 1)} of 3. Verifying checksums. Downloads unlock when setup finishes.` }),
+        el("p", { text: `Step ${Math.min(3, doneCount + 1)} of 3. One-time local setup — downloads unlock when setup finishes.` }),
       ]),
       el("div", { class: "card" }, rows),
       state.setupError ? el("div", { id: "errbox" }, [
         el("span", { text: state.setupError }),
         el("button", { class: "sm pri", onclick: () => runSetupTools(false) }, "Retry"),
       ]) : null,
-      el("div", { class: "callout" }, [
+      el("div", { class: "callout setup-trust" }, [
         svgEl("i-shield", "i s"),
-        el("span", { text: "Each tool is SHA-256 verified against the official publisher checksum file before use. Failed checks delete the file." }),
+        el("div", { class: "setup-trust-tx" }, [
+          el("span", { text: "Each tool is SHA-256 verified against the official publisher checksum file before use. All downloads & edits stay on your device — zero open ports, zero tracking, zero ads." }),
+          el("div", { class: "setup-links" }, [
+            el("a", {
+              class: "tool-gh",
+              href: "https://github.com/rckukaswal/rc-saver",
+              target: "_blank",
+              rel: "noopener noreferrer",
+            }, [svgEl("i-github", "i s"), "RC Saver on GitHub"]),
+            el("a", {
+              class: "tool-gh",
+              href: "https://github.com/rckukaswal/rc-saver#privacy",
+              target: "_blank",
+              rel: "noopener noreferrer",
+            }, "Privacy & Security"),
+          ]),
+        ]),
       ]),
     ]);
   }
@@ -3499,7 +3543,7 @@
       if (b < 1e9) return `${Math.round(b / 1e6)} MB`;
       return `${(b / 1e9).toFixed(1)} GB`;
     };
-    const isListMode = state.mediaType === "list" || state.playlistOpen || Boolean(state.info && state.info.is_playlist);
+    const isListMode = Boolean(state.playlistOpen);
     const dynamicQ = (() => {
       if (isListMode) {
         return QUALITY_OPTIONS[kind];

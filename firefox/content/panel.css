@@ -1842,6 +1842,36 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
 .tool-row small { display: block; color: var(--tx2); font-size: 11.5px; }
 .tool-row .bar { height: 5px; width: 110px; background: var(--neu); border-radius: 99px; margin-top: 5px; overflow: hidden; }
 .tool-row .bar div { height: 100%; background: var(--acc); transition: width 0.2s; }
+.tool-hd {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.tool-gh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--blue);
+  text-decoration: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--bluebg);
+}
+.tool-gh:hover { text-decoration: underline; }
+.tool-gh svg { width: 12px; height: 12px; }
+.setup-trust { align-items: flex-start; }
+.setup-trust-tx {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.setup-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 
 /* Settings & History */
 .subhead {
