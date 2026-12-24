@@ -737,7 +737,18 @@
     };
 
     const pageCls = classifyUrl(location.href);
-    const knownVideoPage = (pageCls.type === "video" && pageCls.platform !== "Other site") || pageCls.type === "list" || pageCls.type === "wa";
+    const isIgHome = /^https?:\/\/(www\.)?instagram\.com\/?(\?.*)?$/i.test(location.href);
+    if (isIgHome) {
+      const visVid = findPageVideo();
+      const art = visVid && visVid.closest ? visVid.closest("article") : null;
+      const postA = art ? art.querySelector('a[href*="/reel/"], a[href*="/reels/"], a[href*="/p/"]') : null;
+      if (postA && postA.href) {
+        state.manualUrl = false;
+        applyUrl(postA.href, "tab");
+        return;
+      }
+    }
+    const knownVideoPage = !isIgHome && ((pageCls.type === "video" && pageCls.platform !== "Other site") || pageCls.type === "list" || pageCls.type === "wa");
     if (knownVideoPage) {
       const pv = findPageVideo();
       add({
@@ -820,7 +831,18 @@
     if (!force && !urlChanged && state.url) return;
 
     const pageCls = classifyUrl(location.href);
-    const knownVideoPage = (pageCls.type === "video" && pageCls.platform !== "Other site") || pageCls.type === "list" || pageCls.type === "wa";
+    const isIgHome = /^https?:\/\/(www\.)?instagram\.com\/?(\?.*)?$/i.test(location.href);
+    if (isIgHome) {
+      const visVid = findPageVideo();
+      const art = visVid && visVid.closest ? visVid.closest("article") : null;
+      const postA = art ? art.querySelector('a[href*="/reel/"], a[href*="/reels/"], a[href*="/p/"]') : null;
+      if (postA && postA.href) {
+        state.manualUrl = false;
+        applyUrl(postA.href, "tab");
+        return;
+      }
+    }
+    const knownVideoPage = !isIgHome && ((pageCls.type === "video" && pageCls.platform !== "Other site") || pageCls.type === "list" || pageCls.type === "wa");
     if (knownVideoPage) {
       state.manualUrl = false;
       applyUrl(location.href, "tab");
@@ -2930,12 +2952,14 @@
     if (STANDALONE || state.platform !== "YouTube" || state.src !== "tab") return { title: "", channel: "" };
     const isYtMusic = /music\.youtube\.com$/i.test(location.hostname);
     if (isYtMusic) {
+      if (isPageAdPlaying()) return { title: "", channel: "" };
+      const bEl = document.querySelector("ytmusic-player-bar .byline.ytmusic-player-bar, ytmusic-player-bar span.subtitle");
+      const rawByline = (bEl && bEl.textContent ? bEl.textContent : "").trim();
+      if (/^sponsored\b/i.test(rawByline)) return { title: "", channel: "" };
       const tEl = document.querySelector("ytmusic-player-bar .title.ytmusic-player-bar, ytmusic-player-bar yt-formatted-string.title");
       const rawDom = (tEl && tEl.textContent ? tEl.textContent : "").trim();
       const rawTab = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube Music$/i, "").trim();
       const title = /^youtube(\s+music)?$/i.test(rawDom) ? (/^youtube(\s+music)?$/i.test(rawTab) ? "" : rawTab) : (rawDom || (/^youtube(\s+music)?$/i.test(rawTab) ? "" : rawTab));
-      const bEl = document.querySelector("ytmusic-player-bar .byline.ytmusic-player-bar, ytmusic-player-bar span.subtitle");
-      const rawByline = (bEl && bEl.textContent ? bEl.textContent : "").trim();
       const channel = rawByline ? rawByline.split("•")[0].trim() : "";
       return { title, channel };
     }
@@ -3284,7 +3308,8 @@
     ]);
     vidChildren.push(ctl);
 
-    const ytOwnerImg = (state.platform === "YouTube" && !STANDALONE)
+    const isYtMusicAd = /music\.youtube\.com$/i.test(location.hostname) && isPageAdPlaying();
+    const ytOwnerImg = (state.platform === "YouTube" && !STANDALONE && !isYtMusicAd)
       ? document.querySelector("#owner ytd-video-owner-renderer img#img, ytd-video-owner-renderer #avatar img, ytmusic-player-bar .thumbnail-image-wrapper img, ytmusic-player-bar img.image")
       : null;
     const ytAvatarSrc = (ytOwnerImg && ytOwnerImg.src && /^https?:\/\//i.test(ytOwnerImg.src)) ? ytOwnerImg.src : "";
