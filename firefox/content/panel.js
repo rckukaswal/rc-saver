@@ -827,20 +827,23 @@
     state.lastTabUrl = location.href;
     state.detectedItems = scanPageVideos();
 
+    const isIgHome = /^https?:\/\/(www\.)?instagram\.com\/?(\?.*)?$/i.test(location.href);
     if (!force && state.manualUrl && !urlChanged) return;
-    if (!force && !urlChanged && state.url) return;
+    if (!force && !urlChanged && state.url && !isIgHome) return;
 
     const pageCls = classifyUrl(location.href);
-    const isIgHome = /^https?:\/\/(www\.)?instagram\.com\/?(\?.*)?$/i.test(location.href);
     if (isIgHome) {
       const visVid = findPageVideo();
       const art = visVid && visVid.closest ? visVid.closest("article") : null;
       const postA = art ? art.querySelector('a[href*="/reel/"], a[href*="/reels/"], a[href*="/p/"]') : null;
       if (postA && postA.href) {
-        state.manualUrl = false;
-        applyUrl(postA.href, "tab");
+        if (postA.href !== state.url) {
+          state.manualUrl = false;
+          applyUrl(postA.href, "tab");
+        }
         return;
       }
+      return;
     }
     const knownVideoPage = !isIgHome && ((pageCls.type === "video" && pageCls.platform !== "Other site") || pageCls.type === "list" || pageCls.type === "wa");
     if (knownVideoPage) {
@@ -7141,6 +7144,13 @@
   if (!STANDALONE) {
     window.addEventListener("popstate", () => { if (state.open) detectPageMedia(true); });
     document.addEventListener("yt-navigate-finish", () => { if (state.open) detectPageMedia(true); });
+    let igScrollTimer = null;
+    window.addEventListener("scroll", () => {
+      if (!state.open || state.view !== "main" || state.manualUrl) return;
+      if (!/^https?:\/\/(www\.)?instagram\.com\/?(\?.*)?$/i.test(location.href)) return;
+      if (igScrollTimer) clearTimeout(igScrollTimer);
+      igScrollTimer = setTimeout(() => { detectPageMedia(false); }, 350);
+    }, { passive: true });
   }
 
   // Receive background events
