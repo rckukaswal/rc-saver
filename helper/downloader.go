@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -533,6 +534,47 @@ func FetchInfo(ctx context.Context, tm *ToolManager, args InfoArgs) (MediaInfoRe
 				Thumbnail: thumb,
 				URL:       e.URL,
 			})
+		}
+		// When watching a single video inside a playlist (watch?v=...&list=PL...),
+		// --flat-playlist omits formats. Fetch formats for the active v= video so
+		// the Quality dropdown shows real resolutions, sizes, and max audio kbps.
+		if len(res.Qualities) == 0 && strings.Contains(safeURL, "v=") {
+			if u, uerr := url.Parse(safeURL); uerr == nil {
+				if vid := u.Query().Get("v"); vid != "" && len(vid) <= 32 {
+					singleURL := "https://www.youtube.com/watch?v=" + vid
+					if strings.Contains(strings.ToLower(u.Host), "music.youtube.com") {
+						singleURL = "https://music.youtube.com/watch?v=" + vid
+					}
+					sArgs := []string{"--ignore-config", "--no-warnings", "--skip-download", "--no-playlist", "--dump-single-json"}
+					if denoPath, _ := tm.ResolveExecutable("deno"); denoPath != "" {
+						sArgs = append(sArgs, "--js-runtimes", "deno:"+denoPath)
+					}
+					if ckPath != "" {
+						sArgs = append(sArgs, "--cookies", ckPath)
+					}
+					sArgs = append(sArgs, "--", singleURL)
+					sCtx, sCancel := context.WithTimeout(ctx, 25*time.Second)
+					sCmd := exec.CommandContext(sCtx, ytPath, sArgs...)
+					sOut, sErr := sCmd.Output()
+					sCancel()
+					if sErr == nil {
+						var sParsed ytDLPInfo
+						if json.Unmarshal(sOut, &sParsed) == nil && len(sParsed.Formats) > 0 {
+							opts, maxH, bestLabel, bestMode := buildQualityOptions(sParsed.Formats)
+							res.Qualities = opts
+							res.MaxHeight = maxH
+							res.BestQuality = bestLabel
+							res.BestMode = bestMode
+							abr, asz := buildAudioMeta(sParsed.Formats)
+							res.MaxAudioKbps = abr
+							res.MaxAudioSize = asz
+							if res.Duration <= 0 && sParsed.Duration > 0 {
+								res.Duration = sParsed.Duration
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 	return res, nil
