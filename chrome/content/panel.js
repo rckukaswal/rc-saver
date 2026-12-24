@@ -1283,6 +1283,7 @@
     state.localFile = null;
     state.waBlob = null;
     state.info = null;
+    state.infoLoading = (classifyUrl(raw).type === "video" || classifyUrl(raw).type === "list") && state.helperStatus === "connected";
     state.playlistOpen = false;
     state.playlistSelected = [];
     state.trimOpen = false;
@@ -1354,11 +1355,15 @@
     if (state.mediaType !== "video" && state.mediaType !== "list") return;
     const targetUrl = state.url;
     state.infoTimer = setTimeout(async () => {
+      state.infoLoading = true;
       state.statusText = "Reading video details...";
       state.statusKind = "";
       renderStatusOnly();
+      updateQualitySelectDOM();
       const res = await helperCmd("info", { url: targetUrl }, { withCookies: state.useCookies });
       if (state.url !== targetUrl) return;
+      state.infoLoading = false;
+      let becamePlaylist = false;
       if (res.ok && res.data) {
         state.info = res.data;
         if (res.data.duration > 0) {
@@ -1369,6 +1374,7 @@
           }
         }
         if (res.data.is_playlist && Array.isArray(res.data.entries) && res.data.entries.length > 0) {
+          if (state.mediaType !== "list") becamePlaylist = true;
           state.mediaType = "list";
           state.playlistSelected = res.data.entries.map(() => true);
         }
@@ -1377,7 +1383,13 @@
         state.statusText = (res.error && res.error.message) || "Could not read details — you can still try downloading.";
         state.statusKind = "";
       }
-      render();
+      if (state.view === "main" && !becamePlaylist && shadow.getElementById("rc-q")) {
+        renderStatusOnly();
+        updateQualitySelectDOM();
+        updatePlaybackBarDOM();
+      } else {
+        render();
+      }
     }, 350);
   }
 
@@ -3403,6 +3415,56 @@
     ]);
   }
 
+  function fmtCompactSize(bytes) {
+    const b = Number(bytes) || 0;
+    if (b <= 0) return "";
+    if (b < 1e6) return `${Math.round(b / 1e3)} KB`;
+    if (b < 1e9) return `${Math.round(b / 1e6)} MB`;
+    return `${(b / 1e9).toFixed(1)} GB`;
+  }
+
+  function buildQualityList(kind) {
+    const isListMode = Boolean(state.playlistOpen);
+    if (isListMode) return QUALITY_OPTIONS[kind];
+    if (state.infoLoading && !state.info) {
+      return [{ value: "best", label: "Loading qualities..." }];
+    }
+    if (kind === "video" && state.info && Array.isArray(state.info.qualities) && state.info.qualities.length > 0) {
+      return state.info.qualities.map((o, idx) => {
+        const isBest = idx === 0;
+        const szStr = fmtCompactSize(o.size_bytes);
+        const mTag = o.mode === "convert" ? "↻" : "";
+        return { value: isBest ? "best" : o.key, label: [o.label, szStr, mTag].filter(Boolean).join(" · ") };
+      });
+    }
+    if (kind === "audio" && state.info) {
+      const maxAbr = Number(state.info.max_audio_kbps) || 0;
+      const maxSz = fmtCompactSize(state.info.max_audio_size);
+      if (maxAbr > 0) {
+        const autoLbl = ["Auto (Max)", `${maxAbr} kbps`, maxSz].filter(Boolean).join(" · ");
+        const lower = [320, 256, 192, 128, 96, 64]
+          .filter((k) => k <= maxAbr)
+          .map((k) => ({ value: String(k), label: `${k} kbps` }));
+        return [{ value: "best", label: autoLbl }, ...lower];
+      }
+      return QUALITY_OPTIONS.audio;
+    }
+    return QUALITY_OPTIONS[kind];
+  }
+
+  function updateQualitySelectDOM() {
+    const sel = shadow.getElementById("rc-q");
+    if (!sel) return;
+    const kind = kindOfFormat(state.format);
+    const list = buildQualityList(kind);
+    if (!list.some((o) => o.value === state.quality)) state.quality = "best";
+    sel.innerHTML = "";
+    list.forEach((o) => {
+      sel.appendChild(el("option", { value: o.value, selected: state.quality === o.value, text: o.label }));
+    });
+    sel.value = state.quality;
+  }
+
   function renderMain() {
     const showEmpty = state.mediaType === "empty" || state.mediaType === "bad";
     const kind = kindOfFormat(state.format);
@@ -3536,40 +3598,7 @@
       },
     }, (FORMAT_OPTIONS[kind] || FORMAT_OPTIONS.video).map((o) => el("option", { value: o.value, selected: state.format === o.value, text: o.label })));
 
-    const fmtCompactSize = (bytes) => {
-      const b = Number(bytes) || 0;
-      if (b <= 0) return "";
-      if (b < 1e6) return `${Math.round(b / 1e3)} KB`;
-      if (b < 1e9) return `${Math.round(b / 1e6)} MB`;
-      return `${(b / 1e9).toFixed(1)} GB`;
-    };
-    const isListMode = Boolean(state.playlistOpen);
-    const dynamicQ = (() => {
-      if (isListMode) {
-        return QUALITY_OPTIONS[kind];
-      }
-      if (kind === "video" && state.info && Array.isArray(state.info.qualities) && state.info.qualities.length > 0) {
-        return state.info.qualities.map((o, idx) => {
-          const isBest = idx === 0;
-          const szStr = fmtCompactSize(o.size_bytes);
-          const mTag = o.mode === "convert" ? "↻" : "";
-          return { value: isBest ? "best" : o.key, label: [o.label, szStr, mTag].filter(Boolean).join(" · ") };
-        });
-      }
-      if (kind === "audio" && state.info) {
-        const maxAbr = Number(state.info.max_audio_kbps) || 0;
-        const maxSz = fmtCompactSize(state.info.max_audio_size);
-        if (maxAbr > 0) {
-          const autoLbl = ["Auto (Max)", `${maxAbr} kbps`, maxSz].filter(Boolean).join(" · ");
-          const lower = [320, 256, 192, 128, 96, 64]
-            .filter((k) => k <= maxAbr)
-            .map((k) => ({ value: String(k), label: `${k} kbps` }));
-          return [{ value: "best", label: autoLbl }, ...lower];
-        }
-        return QUALITY_OPTIONS.audio;
-      }
-      return QUALITY_OPTIONS[kind];
-    })();
+    const dynamicQ = buildQualityList(kind);
     if (!dynamicQ.some((o) => o.value === state.quality)) state.quality = "best";
     const qSelect = el("select", {
       id: "rc-q",
