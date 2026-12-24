@@ -6058,6 +6058,7 @@
         ];
 
         if (isGrid) {
+          const topBadgeTxt = isAud ? fmtTag : [fmtTag, resTag].filter(Boolean).join(" · ");
           const thumbImg = thumbSrc ? el("img", {
             src: thumbSrc,
             alt: "",
@@ -6072,9 +6073,8 @@
               thumbImg,
               cb,
               kindTag ? el("span", { class: "fl-kind-tag fl-card-kind", text: kindTag }) : null,
-              fmtTag ? el("span", { class: `fl-fmt fl-card-tag ${isAud ? "aud" : "vid"}`, text: fmtTag }) : null,
+              topBadgeTxt ? el("span", { class: "fl-card-tag", text: topBadgeTxt }) : null,
               it.duration > 0 ? el("span", { class: "fl-card-dur", text: fmtMMSS(it.duration) }) : null,
-              resTag ? el("span", { class: "fl-card-res", text: resTag }) : null,
             ]),
             el("div", { class: "fl-card-body" }, [
               el("div", { class: "fl-name", text: it.title || it.file || "Untitled", title: it.file || it.title }),
