@@ -1364,7 +1364,7 @@
       const res = await helperCmd("info", { url: targetUrl }, { withCookies: state.useCookies });
       if (state.url !== targetUrl) return;
       state.infoLoading = false;
-      let becamePlaylist = false;
+      let needsPlaylistRender = false;
       if (res.ok && res.data) {
         state.info = res.data;
         if (res.data.duration > 0) {
@@ -1375,7 +1375,7 @@
           }
         }
         if (res.data.is_playlist && Array.isArray(res.data.entries) && res.data.entries.length > 0) {
-          if (state.mediaType !== "list") becamePlaylist = true;
+          needsPlaylistRender = true;
           state.mediaType = "list";
           state.playlistSelected = res.data.entries.map(() => true);
         }
@@ -1384,10 +1384,34 @@
         state.statusText = (res.error && res.error.message) || "Could not read details — you can still try downloading.";
         state.statusKind = "";
       }
-      if (state.view === "main" && !becamePlaylist && shadow.getElementById("rc-q")) {
+      if (state.view === "main" && !needsPlaylistRender && shadow.getElementById("rc-q")) {
         renderStatusOnly();
         updateQualitySelectDOM();
         updatePlaybackBarDOM();
+        const live = readYouTubeLiveMeta();
+        const infoTitle = (state.info && state.info.title && !/^youtube$/i.test(state.info.title.trim())) ? state.info.title : "";
+        const preferLive = Boolean(live.title && (state.isRadioMix || !infoTitle || /^Mix\s*-\s*/i.test(infoTitle)));
+        const bestTitle = preferLive ? live.title : (infoTitle || live.title);
+        const ttlB = shadow.querySelector(".box .ttl > b");
+        if (ttlB && bestTitle) {
+          ttlB.textContent = bestTitle;
+          ttlB.title = bestTitle;
+        }
+        const bestCh = (state.info && state.info.uploader && !state.isRadioMix ? state.info.uploader : "")
+          || live.channel
+          || (state.info && state.info.uploader)
+          || "";
+        const chSpan = shadow.querySelector(".box .ttl .rc-ch-row > span");
+        if (chSpan) {
+          chSpan.textContent = bestCh;
+        }
+        const avImg = shadow.querySelector(".box .ttl .rc-ch-av");
+        const ytOwnerImg = (!STANDALONE && state.platform === "YouTube")
+          ? document.querySelector("#owner ytd-video-owner-renderer img#img, ytd-video-owner-renderer #avatar img, ytmusic-player-bar .thumbnail-image-wrapper img, ytmusic-player-bar img.image")
+          : null;
+        if (avImg && ytOwnerImg && ytOwnerImg.src && /^https?:\/\//i.test(ytOwnerImg.src)) {
+          avImg.src = ytOwnerImg.src;
+        }
       } else {
         render();
       }
