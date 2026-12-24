@@ -345,6 +345,7 @@
     fileFilterOpen: false,
     fileTypeFilter: "", // "" | video | audio
     fileStatusFilter: "done", // "done" | "failed" | "cancelled" | "missing" | ""
+    fileViewMode: (() => { try { return localStorage.getItem("rc_file_view_mode") || "list"; } catch { return "list"; } })(),
     fileDateFilter: "", // "" | 0 | 1 | 7 | 30
     fileSort: "new", // new | old | az | za | big | small
     selectedIds: new Set(),
@@ -452,6 +453,8 @@
     <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></symbol>
     <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M10 18h4"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
@@ -5695,6 +5698,7 @@
       }] : null,
       !isMissing ? ["i-edit", "Rename", () => openRenameSheet(item)] : ["i-edit", "Edit title", () => openRenameSheet(item)],
       ["i-folder", isMissing ? "Open folder" : "Show in folder", () => helperCmd(isMissing ? "open_folder" : "show_file", { folder_id: item.folder_id || state.defaultFolderId, file: item.file || "" })],
+      item.url ? ["i-link", "Copy link", () => copyLinksSheet([item])] : null,
       !isMissing && item.parent_file ? ["i-cut", "Modify clip…", async () => {
         const pfId = item.parent_folder_id || item.folder_id;
         const chk = await helperCmd("check_files", {
@@ -5803,23 +5807,34 @@
 
     const prevScroll = listWrap.scrollTop;
     listWrap.innerHTML = "";
-    listWrap.className = `scroll-list${n > 0 ? " selecting" : ""}`;
+    const isGrid = state.view === "history" && state.fileViewMode === "grid";
+    listWrap.className = `scroll-list${n > 0 ? " selecting" : ""}${isGrid ? " grid-view" : ""}`;
+    const playItem = async (it) => {
+      if (it.file && it.folder_id) {
+        const r = await helperCmd("open_file", { folder_id: it.folder_id, file: it.file });
+        if (!r.ok && r.error && r.error.code === "FILE_DENIED") {
+          state.missingIds.add(it.id);
+          showToast("File is missing from folder", "err");
+          renderFileListRows();
+        }
+      } else showToast("File not saved locally", "info");
+    };
     if (!vis.length) {
       listWrap.appendChild(el("div", { class: "fl-item" }, el("span", { class: "fl-meta", text: state.history.length ? "No files match your filter." : "No downloads yet. Saved files will appear here." })));
     } else {
       vis.forEach((it) => {
         const isSel = state.selectedIds.has(it.id);
         const isMissing = state.missingIds.has(it.id);
+        const isDoneOk = it.status === "done" && !isMissing && Boolean(it.folder_id);
         const fmtTag = String(it.format || "").toUpperCase();
         const isAud = kindOfFormat(fmtTag) === "audio";
         const sz = humanSize(it.size_bytes);
+        const resTag = it.resolution || (it.quality && it.quality !== "best" && it.quality !== "original"
+          ? (/^\d+$/.test(it.quality) ? `${it.quality} kbps` : it.quality)
+          : "");
         const metaParts = [];
         if (sz) metaParts.push(sz);
-        if (it.resolution) {
-          metaParts.push(it.resolution);
-        } else if (it.quality && it.quality !== "best" && it.quality !== "original") {
-          metaParts.push(/^\d+$/.test(it.quality) ? `${it.quality} kbps` : it.quality);
-        }
+        if (resTag) metaParts.push(resTag);
         if (it.file && /\[clip /i.test(it.file)) metaParts.push("Trimmed");
         else if (it.file && /_converted\./i.test(it.file)) metaParts.push("Converted");
         if (it.status && it.status !== "done") metaParts.push(it.status);
@@ -5828,6 +5843,7 @@
 
         const cb = el("input", {
           type: "checkbox",
+          class: isGrid ? "fl-card-cb" : "",
           checked: isSel,
           "aria-label": it.title || it.file || "Select file",
           onchange: (e) => {
@@ -5837,6 +5853,76 @@
             renderFileListRows();
           },
         });
+        const actBtns = isDoneOk ? [
+          el("button", {
+            class: "ic",
+            title: "Play",
+            "aria-label": "Play",
+            onclick: (e) => { e.stopPropagation(); playItem(it); },
+          }, svgEl("i-play", "i s")),
+          el("button", {
+            class: "ic",
+            title: "Show in folder",
+            "aria-label": "Show in folder",
+            onclick: (e) => {
+              e.stopPropagation();
+              helperCmd("show_file", { folder_id: it.folder_id, file: it.file || "" });
+            },
+          }, svgEl("i-folder", "i s")),
+          el("button", {
+            class: "ic dng",
+            title: "Delete file",
+            "aria-label": "Delete file",
+            onclick: (e) => { e.stopPropagation(); openDeleteConfirmSheet([it]); },
+          }, svgEl("i-trash", "i s")),
+          el("button", {
+            class: "ic",
+            title: "More options",
+            "aria-label": "More options",
+            onclick: (e) => showMenuForItem(it, e),
+          }, svgEl("i-dots", "i s")),
+        ] : [
+          el("button", {
+            class: "ic",
+            title: "Clear from list",
+            "aria-label": "Clear from list",
+            onclick: (e) => { e.stopPropagation(); dropHistoryItems([it.id]); },
+          }, svgEl("i-broom", "i s")),
+          el("button", {
+            class: "ic",
+            title: "More options",
+            "aria-label": "More options",
+            onclick: (e) => showMenuForItem(it, e),
+          }, svgEl("i-dots", "i s")),
+        ];
+
+        if (isGrid) {
+          const card = el("div", { class: `fl-card${isSel ? " sel" : ""}${isMissing ? " missing" : ""}` }, [
+            el("div", { class: `fl-card-top ${isAud ? "aud" : "vid"}` }, [
+              cb,
+              fmtTag ? el("span", { class: `fl-fmt fl-card-tag ${isAud ? "aud" : "vid"}`, text: fmtTag }) : null,
+              svgEl(isAud ? "i-music" : "i-film", "i l"),
+              resTag ? el("span", { class: "fl-card-res", text: resTag }) : null,
+            ]),
+            el("div", { class: "fl-card-body" }, [
+              el("div", { class: "fl-name", text: it.title || it.file || "Untitled", title: it.file || it.title }),
+              el("div", { class: `fl-meta${it.status === "failed" ? " err" : ""}`, text: metaParts.join(" · ") }),
+            ]),
+            el("div", { class: "fl-card-acts" }, actBtns),
+          ]);
+          card.addEventListener("click", (e) => {
+            if (e.target.closest("button, input")) return;
+            if (state.selectedIds.size > 0) {
+              if (state.selectedIds.has(it.id)) state.selectedIds.delete(it.id);
+              else state.selectedIds.add(it.id);
+              closeOverlays();
+              renderFileListRows();
+            }
+          });
+          listWrap.appendChild(card);
+          return;
+        }
+
         const row = el("div", { class: `fl-item${isSel ? " sel" : ""}${isMissing ? " missing" : ""}` }, [
           el("div", { class: "fl-lead" }, [
             cb,
@@ -5850,33 +5936,17 @@
             ]),
             el("div", { class: `fl-meta${it.status === "failed" ? " err" : ""}`, text: metaParts.join(" · ") }),
           ]),
-          el("div", { class: "fl-acts" }, [
-            it.folder_id && it.status === "done" && !isMissing ? el("button", {
-              class: "ic",
-              title: "Show in folder",
-              "aria-label": "Show in folder",
-              onclick: (e) => {
-                e.stopPropagation();
-                helperCmd("show_file", { folder_id: it.folder_id, file: it.file || "" });
-              },
-            }, svgEl("i-folder", "i s")) : null,
-            it.url ? el("button", {
-              class: "ic",
-              title: "Copy link",
-              "aria-label": "Copy link",
-              onclick: (e) => {
-                e.stopPropagation();
-                copyLinksSheet([it]);
-              },
-            }, svgEl("i-link", "i s")) : null,
-            el("button", {
-              class: "ic",
-              title: "More options",
-              "aria-label": "More options",
-              onclick: (e) => showMenuForItem(it, e),
-            }, svgEl("i-dots", "i s")),
-          ]),
+          el("div", { class: "fl-acts" }, actBtns),
         ]);
+        row.addEventListener("mousemove", (e) => {
+          const r = row.getBoundingClientRect();
+          const inLeft = (e.clientX - r.left) < r.width * 0.30;
+          row.classList.toggle("hz-l", inLeft);
+          row.classList.toggle("hz-r", !inLeft);
+        });
+        row.addEventListener("mouseleave", () => {
+          row.classList.remove("hz-l", "hz-r");
+        });
         row.addEventListener("click", (e) => {
           if (e.target.closest("button, input")) return;
           if (state.selectedIds.size > 0) {
@@ -5952,6 +6022,22 @@
 
     const selBar = el("div", { id: "rc-fl-selbar", class: "fl-bar", hidden: true });
     const sortOpts = [["new", "Newest first"], ["old", "Oldest first"], ["az", "Name A–Z"], ["za", "Name Z–A"], ["big", "Largest first"], ["small", "Smallest first"]];
+    const viewBtn = el("button", {
+      id: "rc-fl-vbtn",
+      class: "fl-fbtn",
+      title: state.fileViewMode === "grid" ? "Switch to list view" : "Switch to grid view",
+      "aria-label": state.fileViewMode === "grid" ? "Switch to list view" : "Switch to grid view",
+      onclick: () => {
+        state.fileViewMode = state.fileViewMode === "grid" ? "list" : "grid";
+        try { localStorage.setItem("rc_file_view_mode", state.fileViewMode); } catch {}
+        viewBtn.innerHTML = "";
+        viewBtn.appendChild(svgEl(state.fileViewMode === "grid" ? "i-list" : "i-grid", "i s"));
+        const lbl = state.fileViewMode === "grid" ? "Switch to list view" : "Switch to grid view";
+        viewBtn.title = lbl;
+        viewBtn.setAttribute("aria-label", lbl);
+        renderFileListRows();
+      },
+    }, svgEl(state.fileViewMode === "grid" ? "i-list" : "i-grid", "i s"));
     const sortBtn = el("button", {
       id: "rc-fl-fbtn",
       class: `fl-fbtn${state.fileSort !== "new" ? " on" : ""}`,
@@ -6001,7 +6087,10 @@
         typeSel,
         state.view === "history" ? statusSel : null,
         el("div", { class: "fl-search-wrap" }, [svgEl("i-search", "i s"), searchInp]),
-        sortBtn,
+        el("div", { class: "fl-rt-tools" }, [
+          state.view === "history" ? viewBtn : null,
+          sortBtn,
+        ]),
       ]),
       selBar,
       cleanBar,
