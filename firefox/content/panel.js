@@ -5885,16 +5885,6 @@
         const kindTag = /instagram\.com\/reels?\//i.test(it.url || "") ? "Reel"
           : /youtube\.com\/shorts\//i.test(it.url || "") ? "Short"
             : "";
-        const infoTooltip = [
-          it.title || it.file || "Untitled",
-          srcName ? `Source: ${srcName}` : "",
-          it.author ? `Author: ${it.author}` : "",
-          kindTag ? `Type: ${kindTag}` : (isAud ? "Type: Audio" : "Type: Video"),
-          resTag ? `Quality: ${resTag}` : "",
-          it.aspect_ratio ? `Aspect ratio: ${it.aspect_ratio}` : "",
-          [fmtTag, sz].filter(Boolean).join(" · "),
-          it.timestamp ? new Date(it.timestamp).toLocaleString() : "",
-        ].filter(Boolean).join("\n");
         const ytId = it.url ? extractYouTubeId(it.url) : "";
         const thumbSrc = (it.thumbnail && /^https?:\/\//i.test(it.thumbnail))
           ? it.thumbnail
@@ -5909,6 +5899,16 @@
           if (/reddit\.com/i.test(u)) return "Reddit";
           return "";
         })();
+        const infoTooltip = [
+          it.title || it.file || "Untitled",
+          srcName ? `Source: ${srcName}` : "",
+          it.author ? `Author: ${it.author}` : "",
+          kindTag ? `Type: ${kindTag}` : (isAud ? "Type: Audio" : "Type: Video"),
+          resTag ? `Quality: ${resTag}` : "",
+          it.aspect_ratio ? `Aspect ratio: ${it.aspect_ratio}` : "",
+          [fmtTag, sz].filter(Boolean).join(" · "),
+          it.timestamp ? new Date(it.timestamp).toLocaleString() : "",
+        ].filter(Boolean).join("\n");
         const [srcIcId, srcIcCls] = srcName === "YouTube Music"
           ? ["i-yt", "c-yt"]
           : (SITE_ICONS[srcName] || ["", ""]);
