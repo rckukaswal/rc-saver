@@ -5750,8 +5750,10 @@
     popMenu.hidden = false;
     const pRect = panel.getBoundingClientRect();
     const bRect = ev.currentTarget.getBoundingClientRect();
-    popMenu.style.right = "12px";
-    popMenu.style.top = `${Math.max(54, Math.min(bRect.bottom - pRect.top, pRect.height - popMenu.offsetHeight - 10))}px`;
+    const menuW = popMenu.offsetWidth || 190;
+    const maxRight = Math.max(10, pRect.width - menuW - 10);
+    popMenu.style.right = `${Math.max(10, Math.min(pRect.right - bRect.right, maxRight))}px`;
+    popMenu.style.top = `${Math.max(54, Math.min(bRect.bottom - pRect.top + 4, pRect.height - popMenu.offsetHeight - 10))}px`;
   }
 
   function renderFileListRows(refs) {
