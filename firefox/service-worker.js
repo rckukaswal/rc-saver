@@ -217,6 +217,8 @@ async function appendHistory(entry) {
     quality: entry.quality || "",
     resolution: entry.resolution || "",
     thumbnail: entry.thumbnail || "",
+    author: entry.author || "",
+    source: entry.source || "",
     file: entry.file || "",
     size_bytes: Number(entry.size_bytes) || 0,
     folder_id: entry.folder_id || "downloads",

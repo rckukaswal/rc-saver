@@ -1767,6 +1767,8 @@
       subtitles: kind === "download" ? state.subtitles : false,
       thumbnail: kind === "download" ? state.thumbnail : false,
       thumbnailUrl: (kind === "download" && state.info && state.info.thumbnail) ? String(state.info.thumbnail) : "",
+      author: (kind === "download") ? String((state.info && state.info.uploader) || (readYouTubeLiveMeta().channel) || "") : "",
+      source: (kind === "download" && /music\.youtube\.com/i.test(url || "")) ? "YouTube Music" : (kind === "download" ? String(state.platform || "") : ""),
       trim: trim || null,
       useCookies: kind === "download" && !file_id && state.useCookies,
       status: "queued", // queued | running | paused | done | failed | cancelled
@@ -1876,6 +1878,8 @@
         quality: job.quality,
         resolution: job.resolution || "",
         thumbnail: job.thumbnailUrl || "",
+        author: job.author || "",
+        source: job.source || "",
         file: job.file,
         size_bytes: job.sizeBytes,
         folder_id: job.folder_id,
@@ -5872,9 +5876,28 @@
         const resTag = it.resolution || (it.quality && it.quality !== "best" && it.quality !== "original"
           ? (/^\d+$/.test(it.quality) ? `${it.quality} kbps` : it.quality)
           : "");
+        const ytId = it.url ? extractYouTubeId(it.url) : "";
+        const thumbSrc = (it.thumbnail && /^https?:\/\//i.test(it.thumbnail))
+          ? it.thumbnail
+          : (ytId ? `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg` : "");
+        const srcName = it.source || (() => {
+          const u = String(it.url || "");
+          if (/music\.youtube\.com/i.test(u)) return "YouTube Music";
+          if (/youtube\.com|youtu\.be/i.test(u)) return "YouTube";
+          if (/instagram\.com/i.test(u)) return "Instagram";
+          if (/facebook\.com|fb\.watch/i.test(u)) return "Facebook";
+          if (/twitter\.com|x\.com/i.test(u)) return "X";
+          if (/reddit\.com/i.test(u)) return "Reddit";
+          return "";
+        })();
+        const [srcIcId, srcIcCls] = srcName === "YouTube Music"
+          ? ["i-yt", "c-yt"]
+          : (SITE_ICONS[srcName] || ["", ""]);
         const metaParts = [];
-        if (sz) metaParts.push(sz);
+        if (it.author) metaParts.push(it.author);
+        if (srcName && !it.author) metaParts.push(srcName);
         if (resTag) metaParts.push(resTag);
+        if (sz) metaParts.push(sz);
         if (it.file && /\[clip /i.test(it.file)) metaParts.push("Trimmed");
         else if (it.file && /_converted\./i.test(it.file)) metaParts.push("Converted");
         if (it.status && it.status !== "done") metaParts.push(it.status);
@@ -5937,10 +5960,6 @@
         ];
 
         if (isGrid) {
-          const ytId = it.url ? extractYouTubeId(it.url) : "";
-          const thumbSrc = (it.thumbnail && /^https?:\/\//i.test(it.thumbnail))
-            ? it.thumbnail
-            : (ytId ? `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg` : "");
           const thumbImg = thumbSrc ? el("img", {
             src: thumbSrc,
             alt: "",
@@ -5978,10 +5997,23 @@
           return;
         }
 
+        const listThumb = thumbSrc ? el("img", {
+          src: thumbSrc,
+          alt: "",
+          class: "fl-thumb",
+          loading: "lazy",
+          referrerpolicy: "no-referrer",
+          onerror: (e) => { e.currentTarget.remove(); },
+        }) : null;
+        const metaRow = el("div", { class: `fl-meta${it.status === "failed" ? " err" : ""}` }, [
+          srcIcId ? svgEl(srcIcId, `i fl-src-ic ${srcIcCls}`) : null,
+          el("span", { text: metaParts.join(" · ") }),
+        ]);
         const row = el("div", { class: `fl-item${isSel ? " sel" : ""}${isMissing ? " missing" : ""}` }, [
-          el("div", { class: "fl-lead" }, [
-            cb,
+          el("div", { class: `fl-lead${listThumb ? " has-thumb" : ""}` }, [
             el("span", { class: `fl-ico ${isAud ? "aud-ic" : "vid-ic"}` }, svgEl(isAud ? "i-music" : "i-film", "i s")),
+            listThumb,
+            cb,
           ]),
           el("div", { class: "fl-info" }, [
             el("div", { class: "fl-title-row" }, [
@@ -5989,7 +6021,7 @@
               fmtTag ? el("span", { class: `fl-fmt ${isAud ? "aud" : "vid"}`, text: fmtTag }) : null,
               isMissing ? el("span", { class: "fl-miss", text: "Missing" }) : null,
             ]),
-            el("div", { class: `fl-meta${it.status === "failed" ? " err" : ""}`, text: metaParts.join(" · ") }),
+            metaRow,
           ]),
           el("div", { class: "fl-acts" }, actBtns),
         ]);

@@ -2480,21 +2480,56 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
   display: grid;
   place-items: center;
   color: var(--tx2);
+  position: relative;
+}
+.fl-lead.has-thumb {
+  width: 64px;
+  height: 36px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--neu);
+}
+.fl-lead .fl-thumb {
+  width: 64px;
+  height: 36px;
+  object-fit: cover;
+  display: block;
+  border-radius: 6px;
 }
 .fl-lead > * { grid-area: 1 / 1; }
 .fl-lead input[type="checkbox"] {
   opacity: 0;
   cursor: pointer;
-  z-index: 1;
+  z-index: 2;
   width: 16px;
   height: 16px;
 }
+.fl-lead.has-thumb::after {
+  content: "";
+  grid-area: 1 / 1;
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.38);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 0.12s;
+}
+.fl-item.hz-l .fl-lead.has-thumb::after,
+.selecting .fl-lead.has-thumb::after { opacity: 1; }
 .fl-item.hz-l .fl-lead input,
 .fl-lead input:focus-visible,
 .selecting .fl-lead input { opacity: 1; }
-.fl-item.hz-l .fl-lead .fl-ico,
-.fl-lead input:focus-visible + .fl-ico,
-.selecting .fl-lead .fl-ico { visibility: hidden; }
+.fl-item.hz-l .fl-lead:not(.has-thumb) .fl-ico,
+.fl-lead:not(.has-thumb) input:focus-visible + .fl-ico,
+.selecting .fl-lead:not(.has-thumb) .fl-ico { visibility: hidden; }
+.fl-src-ic {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
 .fl-ico {
   display: inline-flex;
   align-items: center;
