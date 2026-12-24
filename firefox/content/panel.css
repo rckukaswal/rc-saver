@@ -673,9 +673,19 @@
 }
 .box.pl-flat > .ph {
   background: transparent;
-  padding: 8px 4px;
+  padding: 5px 4px;
+  min-height: 36px;
   border-bottom: 1px solid var(--bd);
   flex-shrink: 0;
+}
+.box.pl-flat > .ph .pl-par-sel,
+.box.pl-flat > .ph button.ic {
+  height: 26px !important;
+  min-height: 0 !important;
+}
+.box.pl-flat > .ph button.ic {
+  width: 26px !important;
+  padding: 0;
 }
 .box.pl-flat #pitems {
   background: transparent;
