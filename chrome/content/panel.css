@@ -590,12 +590,34 @@
 #panel.rc-desktop .rc-home-left {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   position: sticky;
   top: 0;
   align-self: start;
 }
+#panel.rc-desktop .bd {
+  padding-top: 10px;
+  padding-bottom: 14px;
+}
+.pl-url-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--neu);
+  border: 1px solid var(--bd);
+  color: var(--tx);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.pl-url-btn:hover { background: var(--surf2); border-color: var(--bd2); }
+.pl-url-btn.on { background: var(--accbg); color: var(--acctx); border-color: var(--acc); }
 #panel.rc-desktop .rc-home-side {
   background: var(--surf);
   border: 1px solid var(--bd);
@@ -1566,8 +1588,11 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
   scrollbar-color: var(--bd2) transparent;
 }
 #panel.rc-desktop #pitems {
-  min-height: 360px;
-  max-height: min(450px, calc(100vh - 205px));
+  min-height: 320px;
+  max-height: min(410px, calc(100vh - 230px));
+}
+#panel.rc-desktop .rc-home-left > .box {
+  margin-bottom: 4px;
 }
 .pl-par-sel {
   width: auto;

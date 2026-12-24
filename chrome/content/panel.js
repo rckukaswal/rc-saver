@@ -3360,12 +3360,6 @@
           }),
         ]),
         el("span", { style: "flex:1" }),
-        hasList ? el("button", {
-          id: "rc-pl-btn",
-          hidden: state.trimOpen,
-          style: "height:26px;padding:0 7px;font-size:11.5px",
-          onclick: () => { state.playlistOpen = true; render(); },
-        }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
         el("div", { class: "trim-capsule" }, [
           el("div", {
             id: "rc-trim-tools",
@@ -3508,6 +3502,7 @@
             ? "Extract audio"
             : "Download";
 
+    const hasListEntries = state.mediaType === "list" && state.info && Array.isArray(state.info.entries) && state.info.entries.length > 0;
     const urlRow = el("div", { class: "row" }, [
       el("label", { for: "rc-url", class: "sr", text: "Video or playlist link" }),
       el("input", {
@@ -3540,6 +3535,13 @@
         "aria-label": "Clear link",
         onclick: () => applyUrl("", "paste"),
       }, svgEl("i-cx", "i s")),
+      hasListEntries ? el("button", {
+        id: "rc-pl-url-btn",
+        class: `pl-url-btn${state.playlistOpen ? " on" : ""}`,
+        title: state.playlistOpen ? "Back to player" : `Open playlist (${state.info.entries.length} videos)`,
+        "aria-label": `Playlist (${state.info.entries.length} videos)`,
+        onclick: () => { state.playlistOpen = !state.playlistOpen; render(); },
+      }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
     ]);
 
     let srcNote = null;
