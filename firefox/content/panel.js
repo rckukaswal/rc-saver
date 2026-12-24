@@ -1729,6 +1729,7 @@
       duration: Number(duration) || 0,
       subtitles: kind === "download" ? state.subtitles : false,
       thumbnail: kind === "download" ? state.thumbnail : false,
+      thumbnailUrl: (kind === "download" && state.info && state.info.thumbnail) ? String(state.info.thumbnail) : "",
       trim: trim || null,
       useCookies: kind === "download" && !file_id && state.useCookies,
       status: "queued", // queued | running | paused | done | failed | cancelled
@@ -1837,6 +1838,7 @@
         format: String(job.format || "").toUpperCase(),
         quality: job.quality,
         resolution: job.resolution || "",
+        thumbnail: job.thumbnailUrl || "",
         file: job.file,
         size_bytes: job.sizeBytes,
         folder_id: job.folder_id,
@@ -5897,11 +5899,24 @@
         ];
 
         if (isGrid) {
+          const ytId = it.url ? extractYouTubeId(it.url) : "";
+          const thumbSrc = (it.thumbnail && /^https?:\/\//i.test(it.thumbnail))
+            ? it.thumbnail
+            : (ytId ? `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg` : "");
+          const thumbImg = thumbSrc ? el("img", {
+            src: thumbSrc,
+            alt: "",
+            class: "fl-card-thumb",
+            loading: "lazy",
+            referrerpolicy: "no-referrer",
+            onerror: (e) => { e.currentTarget.remove(); },
+          }) : null;
           const card = el("div", { class: `fl-card${isSel ? " sel" : ""}${isMissing ? " missing" : ""}` }, [
             el("div", { class: `fl-card-top ${isAud ? "aud" : "vid"}` }, [
+              svgEl(isAud ? "i-music" : "i-film", "i l"),
+              thumbImg,
               cb,
               fmtTag ? el("span", { class: `fl-fmt fl-card-tag ${isAud ? "aud" : "vid"}`, text: fmtTag }) : null,
-              svgEl(isAud ? "i-music" : "i-film", "i l"),
               resTag ? el("span", { class: "fl-card-res", text: resTag }) : null,
             ]),
             el("div", { class: "fl-card-body" }, [
@@ -5945,7 +5960,7 @@
           row.classList.toggle("hz-r", !inLeft);
         });
         row.addEventListener("mouseleave", () => {
-          row.classList.remove("hz-l", "hz-r");
+          row.classList.remove("hz-l", "hz-r", "tap");
         });
         row.addEventListener("click", (e) => {
           if (e.target.closest("button, input")) return;
