@@ -3026,7 +3026,9 @@
     const syncOnce = () => {
       if (state.url !== targetUrl || !state.open || state.view !== "main") return;
       const live = readYouTubeLiveMeta();
-      const chChanged = Boolean(live.channel && live.channel !== state.ytLastLiveChannel);
+      const chSpan = shadow.querySelector(".box .ttl .rc-ch-row > span");
+      const chNeedsFill = Boolean(chSpan && (!chSpan.textContent || chSpan.textContent === "Loading..."));
+      const chChanged = Boolean(live.channel && (live.channel !== state.ytLastLiveChannel || chNeedsFill));
       const tChanged = Boolean(live.title && live.title !== state.ytLastLiveTitle);
       if (!chChanged && !tChanged) return;
       if (live.title) state.ytLastLiveTitle = live.title;
@@ -3043,7 +3045,6 @@
       if (deskTitle && bestTitle && shadow.activeElement !== deskTitle) {
         deskTitle.value = bestTitle;
       }
-      const chSpan = shadow.querySelector(".box .ttl .rc-ch-row > span");
       if (chSpan && live.channel) {
         chSpan.textContent = live.channel;
       }
@@ -3079,17 +3080,22 @@
     if (!rawBypass && flexyVid && curVid && flexyVid !== curVid) {
       return { title: "", channel: "" };
     }
-    const titleEl = document.querySelector("ytd-watch-metadata #title h1 yt-formatted-string, h1.ytd-watch-metadata yt-formatted-string, #title h1");
-    const rawDom = (titleEl && titleEl.textContent ? titleEl.textContent : "").trim();
+    const pickText = (sel) => {
+      const nodes = document.querySelectorAll(sel);
+      for (const n of nodes) {
+        const t = (n && n.textContent ? n.textContent : "").replace(/\s+/g, " ").trim();
+        if (t) return t;
+      }
+      return "";
+    };
+    const rawDom = pickText("ytd-watch-metadata #title h1 yt-formatted-string, h1.ytd-watch-metadata yt-formatted-string, #title h1");
     const domTitle = /^youtube$/i.test(rawDom) ? "" : rawDom;
     const rawTab = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube$/i, "").trim();
     const tabTitle = /^youtube$/i.test(rawTab) ? "" : rawTab;
     let title = domTitle || tabTitle;
-    const chEl = document.querySelector("#owner ytd-video-owner-renderer #channel-name a, #owner ytd-video-owner-renderer #attributed-channel-name a, #owner ytd-video-owner-renderer #attributed-channel-name, #owner ytd-channel-name #text a, ytd-video-owner-renderer #channel-name yt-formatted-string, #upload-info #channel-name a, #upload-info ytd-channel-name #text");
-    let channel = (chEl && chEl.textContent ? chEl.textContent : "").replace(/\s+/g, " ").trim();
+    let channel = pickText("#owner ytd-video-owner-renderer #channel-name a, #owner ytd-video-owner-renderer #attributed-channel-name a, #owner ytd-video-owner-renderer #attributed-channel-name, #owner ytd-channel-name #text a, ytd-video-owner-renderer #channel-name yt-formatted-string, #upload-info #channel-name a, #upload-info ytd-channel-name #text");
     if (!rawBypass && state.prevYtTitle && title === state.prevYtTitle) {
       title = "";
-      if (state.prevYtChannel && channel === state.prevYtChannel) channel = "";
     }
     return { title, channel };
   }
