@@ -5926,9 +5926,11 @@
             ]),
             el("div", { class: "fl-card-body" }, [
               el("div", { class: "fl-name", text: it.title || it.file || "Untitled", title: it.file || it.title }),
-              el("div", { class: `fl-meta${it.status === "failed" ? " err" : ""}`, text: metaParts.join(" · ") }),
+              el("div", { class: "fl-card-slot" }, [
+                el("div", { class: `fl-meta${it.status === "failed" ? " err" : ""}`, text: metaParts.join(" · ") }),
+                el("div", { class: "fl-card-acts" }, actBtns),
+              ]),
             ]),
-            el("div", { class: "fl-card-acts" }, actBtns),
           ]);
           card.addEventListener("click", (e) => {
             if (e.target.closest("button, input")) return;
