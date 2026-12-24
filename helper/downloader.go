@@ -1040,6 +1040,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 	var aspectRatio string
 	var durationSec float64
 	var thumbData string
+	var meta probedDetails
 	if finalFile != "" {
 		fullPath := filepath.Join(folder.Path, finalFile)
 		if info, serr := os.Stat(fullPath); serr == nil {
@@ -1089,6 +1090,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 			aspectRatio = aspectRatioLabel(actualW, actualH)
 			thumbData = extractMiniThumb(ctx, ffPath, fullPath, durationSec)
 		}
+		meta = probeMediaDetails(ctx, fpPath, fullPath)
 	}
 	return map[string]any{
 		"file":           finalFile,
@@ -1099,7 +1101,92 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 		"aspect_ratio":   aspectRatio,
 		"duration_sec":   durationSec,
 		"thumbnail_data": thumbData,
+		"video_codec":    meta.VideoCodec,
+		"video_bitrate":  meta.VideoBitrate,
+		"audio_codec":    meta.AudioCodec,
+		"audio_bitrate":  meta.AudioBitrate,
+		"fps":            meta.FPS,
 	}, nil
+}
+
+type probedDetails struct {
+	VideoCodec   string
+	VideoBitrate string
+	AudioCodec   string
+	AudioBitrate string
+	FPS          string
+}
+
+func formatBitrateStr(bps int64) string {
+	if bps <= 0 {
+		return ""
+	}
+	if bps >= 1_000_000 {
+		return fmt.Sprintf("%.1f Mbps", float64(bps)/1_000_000.0)
+	}
+	return fmt.Sprintf("%d kbps", (bps+500)/1000)
+}
+
+func probeMediaDetails(ctx context.Context, fpPath, filePath string) probedDetails {
+	var out probedDetails
+	if fpPath == "" || filePath == "" {
+		return out
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(pCtx, fpPath, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", filePath)
+	raw, err := cmd.Output()
+	if err != nil {
+		return out
+	}
+	var parsed struct {
+		Streams []struct {
+			CodecType    string `json:"codec_type"`
+			CodecName    string `json:"codec_name"`
+			BitRate      string `json:"bit_rate"`
+			AvgFrameRate string `json:"avg_frame_rate"`
+		} `json:"streams"`
+		Format struct {
+			BitRate string `json:"bit_rate"`
+		} `json:"format"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return out
+	}
+	for _, s := range parsed.Streams {
+		br, _ := strconv.ParseInt(strings.TrimSpace(s.BitRate), 10, 64)
+		if s.CodecType == "video" && out.VideoCodec == "" {
+			out.VideoCodec = strings.ToUpper(strings.TrimSpace(s.CodecName))
+			if br > 0 {
+				out.VideoBitrate = formatBitrateStr(br)
+			}
+			if parts := strings.Split(s.AvgFrameRate, "/"); len(parts) == 2 {
+				num, _ := strconv.ParseFloat(parts[0], 64)
+				den, _ := strconv.ParseFloat(parts[1], 64)
+				if den > 0 && num > 0 {
+					f := num / den
+					if f >= 1 && f <= 240 {
+						out.FPS = fmt.Sprintf("%.0f fps", f)
+					}
+				}
+			}
+		} else if s.CodecType == "audio" && out.AudioCodec == "" {
+			out.AudioCodec = strings.ToUpper(strings.TrimSpace(s.CodecName))
+			if br > 0 {
+				out.AudioBitrate = formatBitrateStr(br)
+			}
+		}
+	}
+	if out.VideoBitrate == "" && out.AudioBitrate == "" && parsed.Format.BitRate != "" {
+		if fbr, err := strconv.ParseInt(strings.TrimSpace(parsed.Format.BitRate), 10, 64); err == nil && fbr > 0 {
+			if out.VideoCodec != "" {
+				out.VideoBitrate = formatBitrateStr(fbr)
+			} else {
+				out.AudioBitrate = formatBitrateStr(fbr)
+			}
+		}
+	}
+	return out
 }
 
 func probeMediaDuration(ctx context.Context, fpPath, filePath string) float64 {

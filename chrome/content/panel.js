@@ -455,6 +455,7 @@
     <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M10 18h4"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01" stroke-width="2.2"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
@@ -1867,6 +1868,11 @@
       job.resolution = (res.data && res.data.resolution) || "";
       job.aspectRatio = (res.data && res.data.aspect_ratio) || "";
       if (res.data && res.data.duration_sec > 0) job.duration = res.data.duration_sec;
+      job.videoCodec = (res.data && res.data.video_codec) || "";
+      job.videoBitrate = (res.data && res.data.video_bitrate) || "";
+      job.audioCodec = (res.data && res.data.audio_codec) || "";
+      job.audioBitrate = (res.data && res.data.audio_bitrate) || "";
+      job.fps = (res.data && res.data.fps) || "";
       if (res.data && res.data.thumbnail_data) job.thumbnailUrl = res.data.thumbnail_data;
       if (/^(Instagram|YouTube|Facebook|X|Reddit|Video|Other site)$/i.test(String(job.title || "").trim()) && job.file) {
         job.title = String(job.file).replace(/\.[^.]+$/, "").replace(/\s*\[[^\]]+\]\s*$/, "").trim() || job.title;
@@ -1885,6 +1891,11 @@
         resolution: job.resolution || "",
         aspect_ratio: job.aspectRatio || "",
         duration: Number(job.duration) || 0,
+        video_codec: job.videoCodec || "",
+        video_bitrate: job.videoBitrate || "",
+        audio_codec: job.audioCodec || "",
+        audio_bitrate: job.audioBitrate || "",
+        fps: job.fps || "",
         thumbnail: job.thumbnailUrl || "",
         author: job.author || "",
         source: job.source || "",
@@ -5785,6 +5796,7 @@
         if (item.url && /^https?:\/\//i.test(item.url)) window.open(item.url, "_blank", "noopener,noreferrer");
         else showToast("No source URL available", "info");
       }],
+      ["i-info", "Details / Info", () => openDetailsSheet(item)],
       !isMissing ? ["i-trash", "Delete file", () => openDeleteConfirmSheet([item]), "danger"] : ["i-minus", "Remove missing entry", () => dropHistoryItems([item.id]), "danger"],
     ].forEach((entry, idx) => {
       if (!entry) return;
@@ -5802,6 +5814,60 @@
     const maxRight = Math.max(10, pRect.width - menuW - 10);
     popMenu.style.right = `${Math.max(10, Math.min(pRect.right - bRect.right, maxRight))}px`;
     popMenu.style.top = `${Math.max(54, Math.min(bRect.bottom - pRect.top + 4, pRect.height - popMenu.offsetHeight - 10))}px`;
+  }
+
+  function openDetailsSheet(item) {
+    const fmtTag = String(item.format || "").toUpperCase();
+    const isAud = kindOfFormat(fmtTag) === "audio";
+    const rawRes = item.resolution || (item.quality && item.quality !== "best" && item.quality !== "original"
+      ? (/^\d+$/.test(item.quality) ? `${item.quality} kbps` : item.quality) : "");
+    const resLbl = rawRes === "1440p" ? "2K (1440p)"
+      : rawRes === "1080p" ? "FHD (1080p)"
+        : rawRes === "720p" ? "HD (720p)" : rawRes;
+    const srcName = item.source || (() => {
+      const u = String(item.url || "");
+      if (/music\.youtube\.com/i.test(u)) return "YouTube Music";
+      if (/youtube\.com|youtu\.be/i.test(u)) return "YouTube";
+      if (/instagram\.com/i.test(u)) return "Instagram";
+      if (/facebook\.com|fb\.watch/i.test(u)) return "Facebook";
+      if (/twitter\.com|x\.com/i.test(u)) return "X";
+      if (/reddit\.com/i.test(u)) return "Reddit";
+      return "";
+    })();
+    const typeLbl = (/instagram\.com\/reels?\//i.test(item.url || "") || item.aspect_ratio === "9:16") ? "Reel"
+      : /youtube\.com\/shorts\//i.test(item.url || "") ? "Short"
+        : (isAud ? "Audio" : "Video");
+    const vidStr = [item.video_codec, item.video_bitrate, item.fps].filter(Boolean).join(" · ");
+    const audStr = [item.audio_codec, item.audio_bitrate].filter(Boolean).join(" · ");
+    const rows = [
+      ["Title", item.title || item.file || "Untitled"],
+      ["Source", srcName || "—"],
+      ["Channel / Author", item.author || "—"],
+      ["Type", typeLbl],
+      ["Format", fmtTag || "—"],
+      ["Quality", resLbl || (item.quality || "—")],
+      ["Aspect ratio", item.aspect_ratio || "—"],
+      ["Length", item.duration > 0 ? fmtMMSS(item.duration) : "—"],
+      ["Video stream", vidStr || "—"],
+      ["Audio stream", audStr || "—"],
+      ["File size", humanSize(item.size_bytes) || "—"],
+      ["File name", item.file || "—"],
+      ["Folder", item.folder_label || item.folder_id || "—"],
+      ["Downloaded", item.timestamp ? new Date(item.timestamp).toLocaleString() : "—"],
+    ];
+    const tbl = el("div", { class: "rc-info-tbl" }, rows.map(([k, v]) => el("div", { class: "rc-info-row" }, [
+      el("span", { class: "rc-info-k", text: k }),
+      el("span", { class: "rc-info-v", text: v, title: v }),
+    ])));
+    if (item.url) {
+      tbl.appendChild(el("div", { class: "rc-info-row" }, [
+        el("span", { class: "rc-info-k", text: "URL" }),
+        el("a", { class: "rc-info-v rc-info-url", href: item.url, target: "_blank", rel: "noopener noreferrer", text: item.url, title: item.url }),
+      ]));
+    }
+    openSheet("Media Details", [tbl], [
+      item.url ? el("button", { class: "pri", onclick: () => { copyLinksSheet([item]); } }, "Copy URL") : null,
+    ]);
   }
 
   function renderFileListRows(refs) {
@@ -5888,7 +5954,7 @@
           : rawResTag === "1080p" ? "FHD"
             : rawResTag === "720p" ? "HD"
               : rawResTag;
-        const kindTag = /instagram\.com\/reels?\//i.test(it.url || "") ? "Reel"
+        const kindTag = (/instagram\.com\/reels?\//i.test(it.url || "") || it.aspect_ratio === "9:16") ? "Reel"
           : /youtube\.com\/shorts\//i.test(it.url || "") ? "Short"
             : "";
         const ytId = it.url ? extractYouTubeId(it.url) : "";
@@ -5923,7 +5989,6 @@
         if (it.author) metaParts.push(it.author);
         if (srcName && !it.author) metaParts.push(srcName);
         if (resTag) metaParts.push(resTag);
-        if (it.duration > 0) metaParts.push(fmtMMSS(it.duration));
         if (sz) metaParts.push(sz);
         if (it.file && /\[clip /i.test(it.file)) metaParts.push("Trimmed");
         else if (it.file && /_converted\./i.test(it.file)) metaParts.push("Converted");
@@ -6002,6 +6067,7 @@
               cb,
               kindTag ? el("span", { class: "fl-kind-tag fl-card-kind", text: kindTag }) : null,
               fmtTag ? el("span", { class: `fl-fmt fl-card-tag ${isAud ? "aud" : "vid"}`, text: fmtTag }) : null,
+              it.duration > 0 ? el("span", { class: "fl-card-dur", text: fmtMMSS(it.duration) }) : null,
               resTag ? el("span", { class: "fl-card-res", text: resTag }) : null,
             ]),
             el("div", { class: "fl-card-body" }, [
@@ -6041,6 +6107,7 @@
           el("div", { class: `fl-lead${listThumb ? " has-thumb" : ""}` }, [
             el("span", { class: `fl-ico ${isAud ? "aud-ic" : "vid-ic"}` }, svgEl(isAud ? "i-music" : "i-film", "i s")),
             listThumb,
+            (listThumb && it.duration > 0) ? el("span", { class: "fl-dur-badge", text: fmtMMSS(it.duration) }) : null,
             cb,
           ]),
           el("div", { class: "fl-info" }, [

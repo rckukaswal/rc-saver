@@ -2530,6 +2530,52 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
   vertical-align: -2px;
   margin-right: 4px;
 }
+.fl-dur-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  pointer-events: none;
+  z-index: 1;
+}
+.fl-card-dur {
+  position: absolute;
+  left: 8px;
+  bottom: 7px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  z-index: 2;
+}
+.rc-info-tbl {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.rc-info-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--bd);
+}
+.rc-info-row:last-child { border-bottom: 0; }
+.rc-info-k { color: var(--tx2); font-weight: 600; }
+.rc-info-v { color: var(--tx); word-break: break-word; }
+.rc-info-url { color: var(--blue); text-decoration: none; }
+.rc-info-url:hover { text-decoration: underline; }
 .fl-ico {
   display: inline-flex;
   align-items: center;
