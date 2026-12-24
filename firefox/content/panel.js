@@ -2698,22 +2698,25 @@
       })
     );
 
-    return el("div", { class: "box" }, [
+    const selLabel = selectedCount === 0
+      ? "Select all"
+      : `${selectedCount} selected`;
+
+    return el("div", { class: "box pl-flat" }, [
       el("div", { class: "ph" }, [
-        el("div", { class: "row", style: "min-width:0;gap:10px" }, [
-          el("button", { class: "sm", onclick: () => { state.playlistOpen = false; render(); } }, [svgEl("i-back", "i s"), "Back"]),
-          el("label", { class: "row", style: "cursor:pointer;gap:5px;white-space:nowrap", title: "Select all" }, [
-            el("input", {
-              type: "checkbox",
-              checked: allSelected,
-              "aria-label": "Select all",
-              onchange: (e) => {
-                state.playlistSelected = entries.map(() => e.target.checked);
-                render();
-              },
-            }),
-            el("span", { style: "color:var(--tx2);font-weight:600", text: `${selectedCount}/${entries.length}` }),
-          ]),
+        el("label", { class: "row", style: "cursor:pointer;gap:7px;white-space:nowrap", title: "Select all" }, [
+          el("input", {
+            type: "checkbox",
+            checked: allSelected,
+            "aria-label": "Select all",
+            onchange: (e) => {
+              state.playlistSelected = entries.map(() => e.target.checked);
+              render();
+            },
+          }),
+          el("span", { style: "color:var(--tx);font-weight:600", text: selLabel }),
+        ]),
+        el("div", { class: "row", style: "gap:6px" }, [
           el("select", {
             class: "pl-par-sel",
             title: "Parallel downloads",
@@ -2724,8 +2727,6 @@
               pumpQueue();
             },
           }, [1, 2, 3, 4, 5, 6].map((n) => el("option", { value: String(n), selected: state.parallelCount === n, text: `${n}x` }))),
-        ]),
-        el("div", { class: "row", style: "gap:4px" }, [
           el("button", { class: `ic ${state.playlistView === "list" ? "on" : ""}`, "aria-label": "List view", onclick: () => { state.playlistView = "list"; render(); } }, svgEl("i-list", "i s")),
           el("button", { class: `ic ${state.playlistView === "grid" ? "on" : ""}`, "aria-label": "Thumbnail view", onclick: () => { state.playlistView = "grid"; render(); } }, svgEl("i-grid", "i s")),
         ]),
@@ -3513,6 +3514,13 @@
         value: state.url,
         oninput: (e) => applyUrl(e.target.value, "paste", true),
       }),
+      hasListEntries ? el("button", {
+        id: "rc-pl-url-btn",
+        class: `pl-url-btn${state.playlistOpen ? " on" : ""}`,
+        title: state.playlistOpen ? "Back to player" : `Open playlist (${state.info.entries.length} videos)`,
+        "aria-label": `Playlist (${state.info.entries.length} videos)`,
+        onclick: () => { state.playlistOpen = !state.playlistOpen; render(); },
+      }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
       el("button", {
         class: "ic",
         style: "height:36px;width:36px;background:var(--neu)",
@@ -3530,18 +3538,11 @@
         },
       }, svgEl("i-clip", "i s")),
       el("button", {
-        class: "ic",
-        style: "height:36px;width:36px;background:var(--neu)",
+        class: "url-clr-btn",
+        title: "Clear link",
         "aria-label": "Clear link",
         onclick: () => applyUrl("", "paste"),
-      }, svgEl("i-cx", "i s")),
-      hasListEntries ? el("button", {
-        id: "rc-pl-url-btn",
-        class: `pl-url-btn${state.playlistOpen ? " on" : ""}`,
-        title: state.playlistOpen ? "Back to player" : `Open playlist (${state.info.entries.length} videos)`,
-        "aria-label": `Playlist (${state.info.entries.length} videos)`,
-        onclick: () => { state.playlistOpen = !state.playlistOpen; render(); },
-      }, [svgEl("i-pl", "i s"), String(state.info.entries.length)]) : null,
+      }, "Clear"),
     ]);
 
     let srcNote = null;
@@ -3660,7 +3661,7 @@
       showEmpty ? urlRow : null,
       showEmpty ? srcNote : null,
       showEmpty ? detectedChooser : null,
-      showEmpty ? renderSupportedSites() : el("div", { class: "rc-home-grid" }, [
+      showEmpty ? renderSupportedSites() : el("div", { class: `rc-home-grid${state.playlistOpen ? " is-pl" : ""}` }, [
         el("div", { class: "rc-home-left" }, [
           urlRow,
           srcNote,

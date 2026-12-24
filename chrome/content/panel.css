@@ -618,6 +618,51 @@
 }
 .pl-url-btn:hover { background: var(--surf2); border-color: var(--bd2); }
 .pl-url-btn.on { background: var(--accbg); color: var(--acctx); border-color: var(--acc); }
+.url-clr-btn {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: var(--neu);
+  border: 1px solid var(--bd);
+  color: var(--tx);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.url-clr-btn:hover { background: var(--surf2); border-color: var(--bd2); }
+#panel.rc-desktop .rc-home-grid.is-pl {
+  column-gap: 0;
+}
+#panel.rc-desktop .rc-home-grid.is-pl > .rc-home-left {
+  padding-right: 16px;
+  border-right: 1px solid var(--bd);
+}
+#panel.rc-desktop .rc-home-grid.is-pl > .rc-home-side {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 2px 2px 14px 18px;
+}
+.box.pl-flat {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.box.pl-flat > .ph {
+  background: transparent;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--bd);
+}
+.box.pl-flat #pitems {
+  background: transparent;
+}
+.box.pl-flat .li {
+  padding-left: 4px;
+  padding-right: 4px;
+}
 #panel.rc-desktop .rc-home-side {
   background: var(--surf);
   border: 1px solid var(--bd);
