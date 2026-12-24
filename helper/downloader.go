@@ -180,17 +180,20 @@ type ytDLPInfo struct {
 }
 
 type ytDLPFormat struct {
-	Height int    `json:"height"`
-	Width  int    `json:"width"`
-	VCodec string `json:"vcodec"`
-	ACodec string `json:"acodec"`
+	Height         int     `json:"height"`
+	Width          int     `json:"width"`
+	VCodec         string  `json:"vcodec"`
+	ACodec         string  `json:"acodec"`
+	Filesize       int64   `json:"filesize"`
+	FilesizeApprox float64 `json:"filesize_approx"`
 }
 
 type QualityOption struct {
-	Key    string `json:"key"`
-	Label  string `json:"label"`
-	Height int    `json:"height"`
-	Mode   string `json:"mode"` // "direct" | "merge" | "convert"
+	Key       string `json:"key"`
+	Label     string `json:"label"`
+	Height    int    `json:"height"`
+	Mode      string `json:"mode"` // "direct" | "merge" | "convert"
+	SizeBytes int64  `json:"size_bytes,omitempty"`
 }
 
 type MediaInfoResult struct {
@@ -265,9 +268,22 @@ func gcdInt(a, b int) int {
 	return a
 }
 
+func fmtApproxSize(f ytDLPFormat) int64 {
+	if f.Filesize > 0 {
+		return f.Filesize
+	}
+	if f.FilesizeApprox > 0 {
+		return int64(f.FilesizeApprox)
+	}
+	return 0
+}
+
 func buildQualityOptions(formats []ytDLPFormat) (opts []QualityOption, maxH int, bestLabel string, bestMode string) {
 	hasDirect := map[int]bool{}
 	hasMerge := map[int]bool{}
+	bestDirectSz := map[int]int64{}
+	bestMergeSz := map[int]int64{}
+	var maxAudioSz int64
 	rungs := []struct {
 		key   string
 		label string
@@ -283,6 +299,14 @@ func buildQualityOptions(formats []ytDLPFormat) (opts []QualityOption, maxH int,
 	}
 	for _, f := range formats {
 		vc := strings.ToLower(strings.TrimSpace(f.VCodec))
+		ac := strings.ToLower(strings.TrimSpace(f.ACodec))
+		fsz := fmtApproxSize(f)
+		if (vc == "" || vc == "none") && ac != "" && ac != "none" {
+			if fsz > maxAudioSz {
+				maxAudioSz = fsz
+			}
+			continue
+		}
 		if vc == "" || vc == "none" {
 			continue
 		}
@@ -297,14 +321,19 @@ func buildQualityOptions(formats []ytDLPFormat) (opts []QualityOption, maxH int,
 		if eff > maxH {
 			maxH = eff
 		}
-		ac := strings.ToLower(strings.TrimSpace(f.ACodec))
 		isDirect := ac != "" && ac != "none"
 		for _, r := range rungs {
 			if eff >= r.h-20 && eff <= r.h+20 {
 				if isDirect {
 					hasDirect[r.h] = true
+					if fsz > bestDirectSz[r.h] {
+						bestDirectSz[r.h] = fsz
+					}
 				} else {
 					hasMerge[r.h] = true
+					if fsz > bestMergeSz[r.h] {
+						bestMergeSz[r.h] = fsz
+					}
 				}
 			}
 		}
@@ -317,22 +346,28 @@ func buildQualityOptions(formats []ytDLPFormat) (opts []QualityOption, maxH int,
 			continue
 		}
 		mode := "convert"
+		var sz int64
 		if hasDirect[r.h] {
 			mode = "direct"
+			sz = bestDirectSz[r.h]
 		} else if hasMerge[r.h] {
 			mode = "merge"
+			if bestMergeSz[r.h] > 0 {
+				sz = bestMergeSz[r.h] + maxAudioSz
+			}
 		}
 		opts = append(opts, QualityOption{
-			Key:    r.key,
-			Label:  r.label,
-			Height: r.h,
-			Mode:   mode,
+			Key:       r.key,
+			Label:     r.label,
+			Height:    r.h,
+			Mode:      mode,
+			SizeBytes: sz,
 		})
 	}
 	bestLabel = resLabelFromHeight(maxH)
 	for _, o := range opts {
 		if o.Mode == "direct" || o.Mode == "merge" {
-			bestLabel = o.Label
+			bestLabel = resLabelFromHeight(o.Height)
 			bestMode = o.Mode
 			break
 		}

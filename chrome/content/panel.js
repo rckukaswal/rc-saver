@@ -3489,19 +3489,21 @@
       },
     }, (FORMAT_OPTIONS[kind] || FORMAT_OPTIONS.video).map((o) => el("option", { value: o.value, selected: state.format === o.value, text: o.label })));
 
+    const fmtModeTag = (m) => (m === "merge" ? "merge" : (m === "convert" ? "conv" : ""));
     const dynamicQ = (kind === "video" && state.info && Array.isArray(state.info.qualities) && state.info.qualities.length > 0)
-      ? [
-          {
-            value: "best",
-            label: state.info.best_quality
-              ? `Best available (${state.info.best_quality}${state.info.best_mode ? ` · ${state.info.best_mode}` : ""})`
-              : "Best available",
-          },
-          ...state.info.qualities.map((o) => ({
-            value: o.key,
-            label: `${o.label}${o.mode ? ` · ${o.mode}` : ""}`,
-          })),
-        ]
+      ? (() => {
+          const topOpt = state.info.qualities.find((o) => o.mode === "direct" || o.mode === "merge") || state.info.qualities[0];
+          const topSz = topOpt && topOpt.size_bytes > 0 ? `~${humanSize(topOpt.size_bytes)}` : "";
+          const bestParts = ["Best", state.info.best_quality || "", topSz, fmtModeTag(state.info.best_mode)].filter(Boolean);
+          return [
+            { value: "best", label: bestParts.join(" · ") },
+            ...state.info.qualities.map((o) => {
+              const szStr = o.size_bytes > 0 ? `~${humanSize(o.size_bytes)}` : "";
+              const mTag = fmtModeTag(o.mode);
+              return { value: o.key, label: [o.label, szStr, mTag].filter(Boolean).join(" · ") };
+            }),
+          ];
+        })()
       : QUALITY_OPTIONS[kind];
     if (!dynamicQ.some((o) => o.value === state.quality)) state.quality = "best";
     const qSelect = el("select", {
