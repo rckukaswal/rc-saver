@@ -441,6 +441,7 @@
     <symbol id="i-load" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 8.3-8 9-4.8-.7-8-4.5-8-9V6z"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+    <symbol id="i-broom" viewBox="0 0 24 24"><path d="M19 5l-5.5 5.5M14.5 11.5L11 8l-6.5 6.5a2 2 0 0 0 0 2.8l2.2 2.2a2 2 0 0 0 2.8 0L16 13zM8 12l4 4M4 20h1M3 16h.01"/></symbol>
     <symbol id="i-up2" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.7-2.5 2.2-2.5 4M12 16.5v.01"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></symbol>
@@ -1508,9 +1509,37 @@
     return { total, running, downloading, converting, queued, paused, done, failed, cancelled, active: liveQueue, activeTabCount: activeJobs, overallPct, dlBarPct, cvBarPct, speedBps };
   }
 
+  function cleanupHistoryDupes(items) {
+    if (!Array.isArray(items) || items.length === 0) return [];
+    const doneUrls = new Set(items.filter((h) => h && h.status === "done" && h.url).map((h) => h.url));
+    const seenFailUrls = new Set();
+    const staleIds = [];
+    for (const h of items) {
+      if (!h || !h.id || !h.url) continue;
+      if ((h.status === "failed" || h.status === "cancelled") && doneUrls.has(h.url)) {
+        staleIds.push(h.id);
+        continue;
+      }
+      if (h.status === "failed") {
+        if (seenFailUrls.has(h.url)) staleIds.push(h.id);
+        else seenFailUrls.add(h.url);
+      }
+    }
+    return staleIds;
+  }
+
   function refreshHistoryState() {
-    return bgSend({ type: "RC_HISTORY_GET" }).then((h) => {
-      if (h.ok && Array.isArray(h.items)) state.history = h.items;
+    return bgSend({ type: "RC_HISTORY_GET" }).then(async (h) => {
+      if (h.ok && Array.isArray(h.items)) {
+        const stale = cleanupHistoryDupes(h.items);
+        if (stale.length > 0) {
+          const rm = await bgSend({ type: "RC_HISTORY_REMOVE", ids: stale });
+          if (rm && rm.ok && Array.isArray(rm.items)) state.history = rm.items;
+          else state.history = h.items;
+        } else {
+          state.history = h.items;
+        }
+      }
     });
   }
 
@@ -5729,8 +5758,13 @@
 
     const onlyDone = state.view === "queue";
     const vis = getFilteredFileItems(onlyDone);
+    const visIds = new Set(vis.map((x) => x.id));
+    for (const id of [...state.selectedIds]) {
+      if (!visIds.has(id)) state.selectedIds.delete(id);
+    }
     const n = state.selectedIds.size;
-    const picked = state.history.filter((x) => state.selectedIds.has(x.id));
+    const picked = vis.filter((x) => state.selectedIds.has(x.id));
+    const hasDonePicked = picked.some((x) => x.status === "done" && !state.missingIds.has(x.id));
     const allSel = vis.length > 0 && vis.every((x) => state.selectedIds.has(x.id));
     const filterActive = Boolean(state.fileTypeFilter || state.fileDateFilter || state.fileSort !== "new");
     if (fBtn) fBtn.classList.toggle("on", filterActive);
@@ -5743,9 +5777,11 @@
         selBar.appendChild(el("button", { class: "ic", "aria-label": "Exit selection", onclick: () => { state.selectedIds.clear(); renderFileListRows(); } }, svgEl("i-cx", "i s")));
         selBar.appendChild(el("b", { class: "grow", text: `${n} selected` }));
         selBar.appendChild(el("button", { class: "sm", onclick: () => { if (allSel) state.selectedIds.clear(); else vis.forEach((x) => state.selectedIds.add(x.id)); renderFileListRows(); } }, allSel ? "Deselect all" : `Select all (${vis.length})`));
-        selBar.appendChild(el("button", { class: "ic", title: "Convert selected", "aria-label": "Convert selected", onclick: () => openBatchConvertSheet(picked) }, svgEl("i-ref", "i s")));
+        if (hasDonePicked) {
+          selBar.appendChild(el("button", { class: "ic", title: "Convert selected", "aria-label": "Convert selected", onclick: () => openBatchConvertSheet(picked) }, svgEl("i-ref", "i s")));
+        }
         selBar.appendChild(el("button", { class: "ic", title: "Copy links", "aria-label": "Copy links", onclick: () => copyLinksSheet(picked) }, svgEl("i-link", "i s")));
-        selBar.appendChild(el("button", { class: "ic", title: "Remove from list", "aria-label": "Remove from list", onclick: () => dropHistoryItems([...state.selectedIds]) }, svgEl("i-minus", "i s")));
+        selBar.appendChild(el("button", { class: "ic", title: "Clear from list", "aria-label": "Clear from list", onclick: () => dropHistoryItems([...state.selectedIds]) }, svgEl("i-broom", "i s")));
       }
     }
 
@@ -5958,13 +5994,13 @@
           },
         }, "Clear list") : null,
       ]) : null,
-      selBar,
       el("div", { class: "fl-bar", style: "border-bottom:1px solid var(--bd)" }, [
         typeSel,
         state.view === "history" ? statusSel : null,
         el("div", { class: "fl-search-wrap" }, [svgEl("i-search", "i s"), searchInp]),
         sortBtn,
       ]),
+      selBar,
       cleanBar,
       listWrap,
       foot,
