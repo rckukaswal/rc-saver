@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1037,14 +1038,17 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 	var sizeBytes int64
 	var resolution string
 	var aspectRatio string
+	var durationSec float64
+	var thumbData string
 	if finalFile != "" {
 		fullPath := filepath.Join(folder.Path, finalFile)
 		if info, serr := os.Stat(fullPath); serr == nil {
 			sizeBytes = info.Size()
 		}
+		ffPath, _ := tm.ResolveExecutable("ffmpeg")
+		fpPath := siblingFFprobe(ffPath)
+		durationSec = probeMediaDuration(ctx, fpPath, fullPath)
 		if kind == "video" {
-			ffPath, _ := tm.ResolveExecutable("ffmpeg")
-			fpPath := siblingFFprobe(ffPath)
 			actualW, actualH := probeVideoDims(ctx, fpPath, fullPath)
 			actualEff := actualH
 			if actualW > 0 && actualH > 0 && actualW < actualH {
@@ -1083,16 +1087,55 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 			}
 			resolution = resLabelFromHeight(actualEff)
 			aspectRatio = aspectRatioLabel(actualW, actualH)
+			thumbData = extractMiniThumb(ctx, ffPath, fullPath, durationSec)
 		}
 	}
 	return map[string]any{
-		"file":         finalFile,
-		"folder_id":    folder.ID,
-		"folder_label": folder.Label,
-		"size_bytes":   sizeBytes,
-		"resolution":   resolution,
-		"aspect_ratio": aspectRatio,
+		"file":           finalFile,
+		"folder_id":      folder.ID,
+		"folder_label":   folder.Label,
+		"size_bytes":     sizeBytes,
+		"resolution":     resolution,
+		"aspect_ratio":   aspectRatio,
+		"duration_sec":   durationSec,
+		"thumbnail_data": thumbData,
 	}, nil
+}
+
+func probeMediaDuration(ctx context.Context, fpPath, filePath string) float64 {
+	if fpPath == "" || filePath == "" {
+		return 0
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(pCtx, fpPath, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", filePath)
+	out, err := cmd.Output()
+	if err != nil {
+		return 0
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil || v <= 0 {
+		return 0
+	}
+	return v
+}
+
+func extractMiniThumb(ctx context.Context, ffPath, filePath string, dur float64) string {
+	if ffPath == "" || filePath == "" {
+		return ""
+	}
+	seek := "1"
+	if dur > 0 && dur < 1.5 {
+		seek = "0"
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(pCtx, ffPath, "-v", "error", "-ss", seek, "-i", filePath, "-frames:v", "1", "-vf", "scale=160:-2", "-q:v", "9", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")
+	out, err := cmd.Output()
+	if err != nil || len(out) == 0 || len(out) > 24*1024 {
+		return ""
+	}
+	return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(out)
 }
 
 func siblingFFprobe(ffPath string) string {

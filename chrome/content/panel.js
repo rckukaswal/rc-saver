@@ -1866,6 +1866,11 @@
       job.file = (res.data && res.data.file) || "file";
       job.resolution = (res.data && res.data.resolution) || "";
       job.aspectRatio = (res.data && res.data.aspect_ratio) || "";
+      if (res.data && res.data.duration_sec > 0) job.duration = res.data.duration_sec;
+      if (res.data && res.data.thumbnail_data) job.thumbnailUrl = res.data.thumbnail_data;
+      if (/^(Instagram|YouTube|Facebook|X|Reddit|Video|Other site)$/i.test(String(job.title || "").trim()) && job.file) {
+        job.title = String(job.file).replace(/\.[^.]+$/, "").replace(/\s*\[[^\]]+\]\s*$/, "").trim() || job.title;
+      }
       job.folder_id = (res.data && res.data.folder_id) || job.folder_id;
       job.folder_label = (res.data && res.data.folder_label) || "";
       job.sizeBytes = (res.data && Number(res.data.size_bytes)) || 0;
@@ -1879,6 +1884,7 @@
         quality: job.quality,
         resolution: job.resolution || "",
         aspect_ratio: job.aspectRatio || "",
+        duration: Number(job.duration) || 0,
         thumbnail: job.thumbnailUrl || "",
         author: job.author || "",
         source: job.source || "",
@@ -5886,7 +5892,7 @@
           : /youtube\.com\/shorts\//i.test(it.url || "") ? "Short"
             : "";
         const ytId = it.url ? extractYouTubeId(it.url) : "";
-        const thumbSrc = (it.thumbnail && /^https?:\/\//i.test(it.thumbnail))
+        const thumbSrc = (it.thumbnail && (/^https?:\/\//i.test(it.thumbnail) || /^data:image\/jpeg;base64,/i.test(it.thumbnail)))
           ? it.thumbnail
           : (ytId ? `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg` : "");
         const srcName = it.source || (() => {
@@ -5905,6 +5911,7 @@
           it.author ? `Author: ${it.author}` : "",
           kindTag ? `Type: ${kindTag}` : (isAud ? "Type: Audio" : "Type: Video"),
           resTag ? `Quality: ${resTag}` : "",
+          it.duration > 0 ? `Length: ${fmtMMSS(it.duration)}` : "",
           it.aspect_ratio ? `Aspect ratio: ${it.aspect_ratio}` : "",
           [fmtTag, sz].filter(Boolean).join(" · "),
           it.timestamp ? new Date(it.timestamp).toLocaleString() : "",
@@ -5916,6 +5923,7 @@
         if (it.author) metaParts.push(it.author);
         if (srcName && !it.author) metaParts.push(srcName);
         if (resTag) metaParts.push(resTag);
+        if (it.duration > 0) metaParts.push(fmtMMSS(it.duration));
         if (sz) metaParts.push(sz);
         if (it.file && /\[clip /i.test(it.file)) metaParts.push("Trimmed");
         else if (it.file && /_converted\./i.test(it.file)) metaParts.push("Converted");
