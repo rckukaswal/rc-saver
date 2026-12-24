@@ -2718,6 +2718,15 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
   height: 26px;
   border-radius: 6px;
   background: transparent;
+  opacity: 0;
+  transition: opacity 0.14s ease, background 0.12s ease;
+}
+.fl-card-acts button.ic:last-child {
+  opacity: 0.45;
+}
+.fl-card:hover .fl-card-acts button.ic,
+.fl-card.sel .fl-card-acts button.ic {
+  opacity: 1;
 }
 .fl-card-acts button.ic:hover:not(:disabled) { background: var(--neu); }
 .fl-card-acts button.ic.dng:hover:not(:disabled) { background: var(--bad); color: var(--badtx); }
