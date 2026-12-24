@@ -216,6 +216,7 @@ async function appendHistory(entry) {
     format: entry.format || "",
     quality: entry.quality || "",
     resolution: entry.resolution || "",
+    aspect_ratio: entry.aspect_ratio || "",
     thumbnail: entry.thumbnail || "",
     author: entry.author || "",
     source: entry.source || "",

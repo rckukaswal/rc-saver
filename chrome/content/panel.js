@@ -104,11 +104,11 @@
   const QUALITY_OPTIONS = {
     video: [
       { value: "best", label: "Best available" },
-      { value: "4320p", label: "8K (4320p)" },
-      { value: "2160p", label: "4K (2160p)" },
-      { value: "1440p", label: "1440p" },
-      { value: "1080p", label: "1080p" },
-      { value: "720p", label: "720p" },
+      { value: "4320p", label: "8K" },
+      { value: "2160p", label: "4K" },
+      { value: "1440p", label: "2K (1440p)" },
+      { value: "1080p", label: "FHD (1080p)" },
+      { value: "720p", label: "HD (720p)" },
       { value: "480p", label: "480p" },
       { value: "360p", label: "360p" },
     ],
@@ -1865,6 +1865,7 @@
       job.percent = 100;
       job.file = (res.data && res.data.file) || "file";
       job.resolution = (res.data && res.data.resolution) || "";
+      job.aspectRatio = (res.data && res.data.aspect_ratio) || "";
       job.folder_id = (res.data && res.data.folder_id) || job.folder_id;
       job.folder_label = (res.data && res.data.folder_label) || "";
       job.sizeBytes = (res.data && Number(res.data.size_bytes)) || 0;
@@ -1877,6 +1878,7 @@
         format: String(job.format || "").toUpperCase(),
         quality: job.quality,
         resolution: job.resolution || "",
+        aspect_ratio: job.aspectRatio || "",
         thumbnail: job.thumbnailUrl || "",
         author: job.author || "",
         source: job.source || "",
@@ -5873,9 +5875,26 @@
         const fmtTag = String(it.format || "").toUpperCase();
         const isAud = kindOfFormat(fmtTag) === "audio";
         const sz = humanSize(it.size_bytes);
-        const resTag = it.resolution || (it.quality && it.quality !== "best" && it.quality !== "original"
+        const rawResTag = it.resolution || (it.quality && it.quality !== "best" && it.quality !== "original"
           ? (/^\d+$/.test(it.quality) ? `${it.quality} kbps` : it.quality)
           : "");
+        const resTag = rawResTag === "1440p" ? "2K"
+          : rawResTag === "1080p" ? "FHD"
+            : rawResTag === "720p" ? "HD"
+              : rawResTag;
+        const kindTag = /instagram\.com\/reels?\//i.test(it.url || "") ? "Reel"
+          : /youtube\.com\/shorts\//i.test(it.url || "") ? "Short"
+            : "";
+        const infoTooltip = [
+          it.title || it.file || "Untitled",
+          srcName ? `Source: ${srcName}` : "",
+          it.author ? `Author: ${it.author}` : "",
+          kindTag ? `Type: ${kindTag}` : (isAud ? "Type: Audio" : "Type: Video"),
+          resTag ? `Quality: ${resTag}` : "",
+          it.aspect_ratio ? `Aspect ratio: ${it.aspect_ratio}` : "",
+          [fmtTag, sz].filter(Boolean).join(" · "),
+          it.timestamp ? new Date(it.timestamp).toLocaleString() : "",
+        ].filter(Boolean).join("\n");
         const ytId = it.url ? extractYouTubeId(it.url) : "";
         const thumbSrc = (it.thumbnail && /^https?:\/\//i.test(it.thumbnail))
           ? it.thumbnail
@@ -5968,11 +5987,12 @@
             referrerpolicy: "no-referrer",
             onerror: (e) => { e.currentTarget.remove(); },
           }) : null;
-          const card = el("div", { class: `fl-card${isSel ? " sel" : ""}${isMissing ? " missing" : ""}` }, [
+          const card = el("div", { class: `fl-card${isSel ? " sel" : ""}${isMissing ? " missing" : ""}`, title: infoTooltip }, [
             el("div", { class: `fl-card-top ${isAud ? "aud" : "vid"}` }, [
               svgEl(isAud ? "i-music" : "i-film", "i l"),
               thumbImg,
               cb,
+              kindTag ? el("span", { class: "fl-kind-tag fl-card-kind", text: kindTag }) : null,
               fmtTag ? el("span", { class: `fl-fmt fl-card-tag ${isAud ? "aud" : "vid"}`, text: fmtTag }) : null,
               resTag ? el("span", { class: "fl-card-res", text: resTag }) : null,
             ]),
@@ -6017,7 +6037,8 @@
           ]),
           el("div", { class: "fl-info" }, [
             el("div", { class: "fl-title-row" }, [
-              el("div", { class: "fl-name", text: it.title || it.file || "Untitled", title: it.file || it.title }),
+              el("div", { class: "fl-name", text: it.title || it.file || "Untitled", title: infoTooltip }),
+              kindTag ? el("span", { class: "fl-kind-tag", text: kindTag }) : null,
               fmtTag ? el("span", { class: `fl-fmt ${isAud ? "aud" : "vid"}`, text: fmtTag }) : null,
               isMissing ? el("span", { class: "fl-miss", text: "Missing" }) : null,
             ]),

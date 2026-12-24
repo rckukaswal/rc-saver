@@ -2569,6 +2569,24 @@ input.tt[type="text"]:hover, input.tt[type="text"]:focus {
 }
 .fl-fmt.aud { background: var(--bluebg); color: var(--bluetx); border-color: transparent; }
 .fl-fmt.vid { background: var(--accbg); color: var(--acctx); border-color: transparent; }
+.fl-kind-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(124, 58, 237, 0.14);
+  color: #6d28d9;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.fl-card-kind {
+  position: absolute;
+  bottom: 7px;
+  left: 8px;
+  background: rgba(109, 40, 217, 0.88);
+  color: #fff;
+  z-index: 2;
+}
 .fl-miss {
   font-size: 9.5px;
   font-weight: 700;

@@ -214,11 +214,11 @@ func resLabelFromHeight(h int) string {
 	case h >= 2000:
 		return "4K"
 	case h >= 1300:
-		return "1440p"
+		return "2K"
 	case h >= 950:
-		return "1080p"
+		return "FHD"
 	case h >= 650:
-		return "720p"
+		return "HD"
 	case h >= 440:
 		return "480p"
 	case h >= 300:
@@ -228,6 +228,40 @@ func resLabelFromHeight(h int) string {
 	default:
 		return ""
 	}
+}
+
+func aspectRatioLabel(w, h int) string {
+	if w <= 0 || h <= 0 {
+		return ""
+	}
+	r := float64(w) / float64(h)
+	switch {
+	case r >= 2.15:
+		return "21:9"
+	case r >= 1.65 && r <= 1.9:
+		return "16:9"
+	case r >= 1.25 && r <= 1.45:
+		return "4:3"
+	case r >= 0.92 && r <= 1.08:
+		return "1:1"
+	case r >= 0.68 && r <= 0.82:
+		return "3:4"
+	case r >= 0.5 && r <= 0.64:
+		return "9:16"
+	default:
+		g := gcdInt(w, h)
+		if g > 0 && w/g <= 32 && h/g <= 32 {
+			return fmt.Sprintf("%d:%d", w/g, h/g)
+		}
+		return fmt.Sprintf("%.2f:1", r)
+	}
+}
+
+func gcdInt(a, b int) int {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
 }
 
 func buildQualityOptions(formats []ytDLPFormat) (opts []QualityOption, maxH int, bestLabel string, bestMode string) {
@@ -240,9 +274,9 @@ func buildQualityOptions(formats []ytDLPFormat) (opts []QualityOption, maxH int,
 	}{
 		{"4320p", "8K", 4320},
 		{"2160p", "4K", 2160},
-		{"1440p", "1440p", 1440},
-		{"1080p", "1080p", 1080},
-		{"720p", "720p", 720},
+		{"1440p", "2K (1440p)", 1440},
+		{"1080p", "FHD (1080p)", 1080},
+		{"720p", "HD (720p)", 720},
 		{"480p", "480p", 480},
 		{"360p", "360p", 360},
 	}
@@ -1002,6 +1036,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 	}
 	var sizeBytes int64
 	var resolution string
+	var aspectRatio string
 	if finalFile != "" {
 		fullPath := filepath.Join(folder.Path, finalFile)
 		if info, serr := os.Stat(fullPath); serr == nil {
@@ -1035,6 +1070,9 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 						if info, serr := os.Stat(fullPath); serr == nil {
 							sizeBytes = info.Size()
 						}
+						if nw, nh := probeVideoDims(ctx, fpPath, fullPath); nw > 0 && nh > 0 {
+							actualW, actualH = nw, nh
+						}
 						actualEff = targetH
 					} else {
 						_ = os.Remove(tmpOut)
@@ -1044,6 +1082,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 				}
 			}
 			resolution = resLabelFromHeight(actualEff)
+			aspectRatio = aspectRatioLabel(actualW, actualH)
 		}
 	}
 	return map[string]any{
@@ -1052,6 +1091,7 @@ func RunDownload(ctx context.Context, cfg *ConfigStore, tm *ToolManager, fw *Fra
 		"folder_label": folder.Label,
 		"size_bytes":   sizeBytes,
 		"resolution":   resolution,
+		"aspect_ratio": aspectRatio,
 	}, nil
 }
 
