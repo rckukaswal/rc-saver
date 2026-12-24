@@ -184,6 +184,8 @@ type ytDLPFormat struct {
 	Width          int     `json:"width"`
 	VCodec         string  `json:"vcodec"`
 	ACodec         string  `json:"acodec"`
+	ABR            float64 `json:"abr"`
+	TBR            float64 `json:"tbr"`
 	Filesize       int64   `json:"filesize"`
 	FilesizeApprox float64 `json:"filesize_approx"`
 }
@@ -209,6 +211,8 @@ type MediaInfoResult struct {
 	BestMode      string          `json:"best_mode,omitempty"`
 	MaxHeight     int             `json:"max_height,omitempty"`
 	Qualities     []QualityOption `json:"qualities,omitempty"`
+	MaxAudioKbps  int             `json:"max_audio_kbps,omitempty"`
+	MaxAudioSize  int64           `json:"max_audio_size,omitempty"`
 }
 
 func resLabelFromHeight(h int) string {
@@ -378,6 +382,45 @@ func buildQualityOptions(formats []ytDLPFormat) (opts []QualityOption, maxH int,
 	return opts, maxH, bestLabel, bestMode
 }
 
+func buildAudioMeta(formats []ytDLPFormat) (maxAbr int, maxSz int64) {
+	var audioOnlyAbr float64
+	var audioOnlySz int64
+	var muxedAbr float64
+	for _, f := range formats {
+		vc := strings.ToLower(strings.TrimSpace(f.VCodec))
+		ac := strings.ToLower(strings.TrimSpace(f.ACodec))
+		hasAudio := ac != "" && ac != "none"
+		if !hasAudio {
+			continue
+		}
+		isAudioOnly := vc == "" || vc == "none"
+		fsz := fmtApproxSize(f)
+		abr := f.ABR
+		if abr <= 0 && isAudioOnly {
+			abr = f.TBR
+		}
+		if isAudioOnly {
+			if abr > audioOnlyAbr {
+				audioOnlyAbr = abr
+				if fsz > 0 {
+					audioOnlySz = fsz
+				}
+			} else if fsz > audioOnlySz && abr >= audioOnlyAbr-1 {
+				audioOnlySz = fsz
+			}
+		} else if abr > muxedAbr {
+			muxedAbr = abr
+		}
+	}
+	if audioOnlyAbr > 0 {
+		maxAbr = int(audioOnlyAbr + 0.5)
+		maxSz = audioOnlySz
+	} else if muxedAbr > 0 {
+		maxAbr = int(muxedAbr + 0.5)
+	}
+	return maxAbr, maxSz
+}
+
 type PlaylistEntry struct {
 	Index     int     `json:"index"`
 	ID        string  `json:"id"`
@@ -460,6 +503,9 @@ func FetchInfo(ctx context.Context, tm *ToolManager, args InfoArgs) (MediaInfoRe
 		res.MaxHeight = maxH
 		res.BestQuality = bestLabel
 		res.BestMode = bestMode
+		abr, asz := buildAudioMeta(parsed.Formats)
+		res.MaxAudioKbps = abr
+		res.MaxAudioSize = asz
 	}
 	if res.IsPlaylist {
 		res.PlaylistCount = len(parsed.Entries)

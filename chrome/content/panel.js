@@ -103,7 +103,7 @@
 
   const QUALITY_OPTIONS = {
     video: [
-      { value: "best", label: "Best available" },
+      { value: "best", label: "Auto (Max)" },
       { value: "4320p", label: "8K" },
       { value: "2160p", label: "4K" },
       { value: "1440p", label: "2K (1440p)" },
@@ -113,10 +113,13 @@
       { value: "360p", label: "360p" },
     ],
     audio: [
-      { value: "best", label: "Best available" },
+      { value: "best", label: "Auto (Max)" },
       { value: "320", label: "320 kbps" },
+      { value: "256", label: "256 kbps" },
       { value: "192", label: "192 kbps" },
       { value: "128", label: "128 kbps" },
+      { value: "96", label: "96 kbps" },
+      { value: "64", label: "64 kbps" },
     ],
   };
 
@@ -3496,15 +3499,33 @@
       if (b < 1e9) return `${Math.round(b / 1e6)} MB`;
       return `${(b / 1e9).toFixed(1)} GB`;
     };
-    const dynamicQ = (kind === "video" && state.info && Array.isArray(state.info.qualities) && state.info.qualities.length > 0)
-      ? state.info.qualities.map((o, idx) => {
+    const isListMode = state.mediaType === "list" || state.playlistOpen || Boolean(state.info && state.info.is_playlist);
+    const dynamicQ = (() => {
+      if (isListMode) {
+        return QUALITY_OPTIONS[kind];
+      }
+      if (kind === "video" && state.info && Array.isArray(state.info.qualities) && state.info.qualities.length > 0) {
+        return state.info.qualities.map((o, idx) => {
           const isBest = idx === 0;
-          const lbl = isBest ? `${o.label} (Best)` : o.label;
           const szStr = fmtCompactSize(o.size_bytes);
           const mTag = o.mode === "convert" ? "↻" : "";
-          return { value: isBest ? "best" : o.key, label: [lbl, szStr, mTag].filter(Boolean).join(" · ") };
-        })
-      : QUALITY_OPTIONS[kind];
+          return { value: isBest ? "best" : o.key, label: [o.label, szStr, mTag].filter(Boolean).join(" · ") };
+        });
+      }
+      if (kind === "audio" && state.info) {
+        const maxAbr = Number(state.info.max_audio_kbps) || 0;
+        const maxSz = fmtCompactSize(state.info.max_audio_size);
+        if (maxAbr > 0) {
+          const autoLbl = ["Auto (Max)", `${maxAbr} kbps`, maxSz].filter(Boolean).join(" · ");
+          const lower = [320, 256, 192, 128, 96, 64]
+            .filter((k) => k <= maxAbr)
+            .map((k) => ({ value: String(k), label: `${k} kbps` }));
+          return [{ value: "best", label: autoLbl }, ...lower];
+        }
+        return QUALITY_OPTIONS.audio;
+      }
+      return QUALITY_OPTIONS[kind];
+    })();
     if (!dynamicQ.some((o) => o.value === state.quality)) state.quality = "best";
     const qSelect = el("select", {
       id: "rc-q",
