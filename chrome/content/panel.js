@@ -5845,16 +5845,15 @@
       : [typeLbl, fmtTag, cleanQuality, item.aspect_ratio].filter(Boolean).join(" · ");
     const srcLine = [srcName, item.author].filter(Boolean).join(" · ");
     const singerVal = (item.singer && item.singer !== item.author) ? item.singer : "";
+    const sizeLenLine = [humanSize(item.size_bytes), item.duration > 0 ? fmtMMSS(item.duration) : ""].filter(Boolean).join(" · ");
     const rows = [
       ["Title", item.title || item.file || "Untitled"],
       ["Source", srcLine],
       ["Singer", singerVal],
       ["Media", mediaLine],
-      ["Length", item.duration > 0 ? fmtMMSS(item.duration) : ""],
+      ["Size & Length", sizeLenLine],
       ["Video stream", isAud ? "" : vidStr],
-      ["Audio stream", audStr],
-      ["File size", humanSize(item.size_bytes)],
-      ["File name", item.file],
+      ["Audio stream", isAud ? "" : audStr],
       ["Folder", item.folder_label || item.folder_id],
       ["Downloaded", item.timestamp ? new Date(item.timestamp).toLocaleString() : ""],
     ].filter(([, v]) => Boolean(v));
@@ -5862,12 +5861,6 @@
       el("span", { class: "rc-info-k", text: k }),
       el("span", { class: "rc-info-v", text: v, title: v }),
     ])));
-    if (item.url) {
-      tbl.appendChild(el("div", { class: "rc-info-row" }, [
-        el("span", { class: "rc-info-k", text: "URL" }),
-        el("a", { class: "rc-info-v rc-info-url", href: item.url, target: "_blank", rel: "noopener noreferrer", text: item.url, title: item.url }),
-      ]));
-    }
     openSheet("Media Details", [tbl], [
       item.url ? el("button", {
         class: "pri",
