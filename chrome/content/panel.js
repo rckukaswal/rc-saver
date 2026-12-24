@@ -441,7 +441,7 @@
     <symbol id="i-load" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 8.3-8 9-4.8-.7-8-4.5-8-9V6z"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
-    <symbol id="i-broom" viewBox="0 0 24 24"><path d="M19 5l-5.5 5.5M14.5 11.5L11 8l-6.5 6.5a2 2 0 0 0 0 2.8l2.2 2.2a2 2 0 0 0 2.8 0L16 13zM8 12l4 4M4 20h1M3 16h.01"/></symbol>
+    <symbol id="i-broom" viewBox="0 0 24 24"><path d="M19.5 3.5l-5.2 5.2M12.2 7.8l4 4L10 19a3.5 3.5 0 0 1-4.9 0l-.1-.1a3.5 3.5 0 0 1 0-4.9l7.2-6.2z" stroke-width="2" stroke-linejoin="round"/><path d="M7 16l2-2M9.5 18.5l1.5-1.5" stroke-width="2"/><circle cx="4.5" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="4.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-up2" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
     <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.7-2.5 2.2-2.5 4M12 16.5v.01"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></symbol>
@@ -5780,8 +5780,8 @@
         if (hasDonePicked) {
           selBar.appendChild(el("button", { class: "ic", title: "Convert selected", "aria-label": "Convert selected", onclick: () => openBatchConvertSheet(picked) }, svgEl("i-ref", "i s")));
         }
-        selBar.appendChild(el("button", { class: "ic", title: "Copy links", "aria-label": "Copy links", onclick: () => copyLinksSheet(picked) }, svgEl("i-link", "i s")));
         selBar.appendChild(el("button", { class: "ic", title: "Clear from list", "aria-label": "Clear from list", onclick: () => dropHistoryItems([...state.selectedIds]) }, svgEl("i-broom", "i s")));
+        selBar.appendChild(el("button", { class: "ic", title: "Copy links", "aria-label": "Copy links", onclick: () => copyLinksSheet(picked) }, svgEl("i-link", "i s")));
       }
     }
 
