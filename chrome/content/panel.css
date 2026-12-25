@@ -763,11 +763,11 @@
 }
 .dup-btn:hover { background: var(--neu); }
 .dup-btn.play {
-  background: rgba(22, 163, 74, 0.14);
-  color: #15803d;
-  border-color: rgba(22, 163, 74, 0.35);
+  background: var(--acc);
+  color: #fff;
+  border-color: transparent;
 }
-.dup-btn.play:hover { background: rgba(22, 163, 74, 0.22); }
+.dup-btn.play:hover { background: var(--acch); }
 .home-dl-foot {
   display: flex;
   flex-direction: column;
