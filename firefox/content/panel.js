@@ -1143,6 +1143,7 @@
     }
     popMenu.hidden = true;
     popSheet.hidden = true;
+    state.loginPromptOpen = false;
   }
 
   async function checkMissingFiles() {
@@ -2007,8 +2008,29 @@
         if (hRes.ok && Array.isArray(hRes.items)) state.history = hRes.items;
         if (state.activeJobId === job.id) {
           state.statusKind = "err";
-          state.statusText = errCode === "CANCELLED" ? "Download cancelled." : `Download failed: ${errMsg}`;
+          if (errCode === "CANCELLED") {
+            state.progressPct = 0;
+            state.statusText = "Download cancelled.";
+          } else {
+            state.statusText = `Download failed: ${errMsg}`;
+          }
           state.showUpdateFix = errCode !== "CANCELLED" && !job.file_id && job.kind !== "convert";
+        }
+        if (errCode !== "CANCELLED" && !job.useCookies && !state.useCookies && !state.loginPromptOpen && !job.file_id && job.kind !== "convert"
+          && /sign in|login|cookies|restricted|workspace administrator|age[- ]?restricted|http error 403|forbidden/i.test(errMsg)) {
+          state.loginPromptOpen = true;
+          openSheet("Login required", [
+            el("p", { style: "margin:0;color:var(--tx2);font-size:13px;line-height:1.45", text: "This video needs your browser login to download. Turn on 'Use my browser login' and retry?" }),
+          ], [
+            el("button", {
+              class: "pri",
+              onclick: () => {
+                state.loginPromptOpen = false;
+                closeOverlays();
+                retryJob(job.id, true);
+              },
+            }, "Retry with login"),
+          ]);
         }
       }
     }
@@ -3487,6 +3509,19 @@
     sel.value = state.quality;
   }
 
+  function findAlreadyDownloaded() {
+    if (state.playlistOpen || state.localFile || state.mediaType === "wa" || !state.url) return null;
+    const fmt = String(state.format || "").toUpperCase();
+    const q = String(state.quality || "best").toLowerCase();
+    return state.history.find((h) => {
+      if (!h || h.status !== "done" || state.missingIds.has(h.id)) return false;
+      if (h.url !== state.url) return false;
+      if (String(h.format || "").toUpperCase() !== fmt) return false;
+      const hq = String(h.quality || "best").toLowerCase();
+      return hq === q;
+    }) || null;
+  }
+
   function renderMain() {
     const showEmpty = state.mediaType === "empty" || state.mediaType === "bad";
     const kind = kindOfFormat(state.format);
@@ -3693,25 +3728,120 @@
             ]) : null,
           ]) : null,
           el("div", { class: "dl-row" }, [
-            el("button", {
-              id: "dl",
-              class: "pri",
-              "data-default-label": state.mediaType === "file" && kind === "audio" ? "Extract audio" : "Download",
-              onclick: startDownload,
-            }, [svgEl("i-dl", "i s"), state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => j.status === "running" && j.url !== state.url) ? "Add to queue" : dlLabel]),
-            state.activeJobId && state.jobs.some((j) => j.id === state.activeJobId && (j.status === "running" || j.status === "queued")) ? el("button", { id: "cancelBtn", class: "danger", onclick: cancelDownload }, "Cancel") : null,
+            (() => {
+              const dup = findAlreadyDownloaded();
+              const isCurActive = Boolean(state.url && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && j.url === state.url));
+              const isOtherActive = Boolean(state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && j.url !== state.url));
+              if (dup && !isCurActive && !state.playlistOpen) {
+                return el("button", {
+                  id: "dl",
+                  class: "already-dl",
+                  title: "Already downloaded — click to open file",
+                  onclick: async () => {
+                    if (dup.folder_id && dup.file) {
+                      const r = await helperCmd("open_file", { folder_id: dup.folder_id, file: dup.file });
+                      if (!r.ok) helperCmd("show_file", { folder_id: dup.folder_id, file: dup.file });
+                    }
+                  },
+                }, [svgEl("i-check", "i s"), "Already downloaded"]);
+              }
+              return el("button", {
+                id: "dl",
+                class: "pri",
+                disabled: isCurActive && !state.playlistOpen,
+                "data-default-label": state.mediaType === "file" && kind === "audio" ? "Extract audio" : "Download",
+                onclick: startDownload,
+              }, [svgEl("i-dl", "i s"), isCurActive && !state.playlistOpen ? "Downloading…" : (isOtherActive ? "Add to queue" : dlLabel)]);
+            })(),
           ]),
-          el("div", { id: "progWrap", class: "prog", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(state.progressPct)), "aria-label": "Download progress" },
-            el("div", { id: "bar", style: `width:${Math.max(0, Math.min(100, state.progressPct))}%` })
-          ),
-          el("div", { class: "st-row" }, [
-            el("p", { id: "st", class: state.statusKind, "aria-live": "polite", text: state.statusText }),
-            state.statusKind === "ok" && state.lastSavedFolderId ? el("button", {
-              class: "sm",
-              title: "Show saved file in folder",
-              onclick: () => helperCmd("show_file", { folder_id: state.lastSavedFolderId, file: state.lastSavedFile || "" }),
-            }, [svgEl("i-folder", "i s"), "Show file"]) : null,
-          ]),
+          (() => {
+            const qcHome = queueCounts();
+            const hasLiveQ = qcHome.active > 0;
+            const liveJobs = state.jobs.filter((j) => j.status === "running" || j.status === "queued" || j.status === "paused");
+            const onlyOne = liveJobs.length === 1;
+            const hasRun = state.jobs.some((j) => j.status === "running" || j.status === "queued");
+            const pctHome = hasLiveQ
+              ? (onlyOne ? Math.round(liveJobs[0].percent || 0) : qcHome.overallPct)
+              : Math.max(0, Math.min(100, Math.round(state.progressPct || 0)));
+            const showBar = hasLiveQ || (pctHome > 0 && state.statusKind !== "err");
+            const liveLine = hasLiveQ
+              ? (onlyOne
+                  ? (() => {
+                      const j = liveJobs[0];
+                      const [, bTxt] = jobBadgeMeta(j);
+                      const spd = j.speedBps > 0 ? humanSpeed(j.speedBps) : "";
+                      const sz = jobSizeText(j);
+                      return [bTxt, `${Math.round(j.percent || 0)}%`, spd, sz !== "—" ? sz : ""].filter(Boolean).join(" · ");
+                    })()
+                  : [
+                      qcHome.running > 0 ? `${qcHome.running} active` : "",
+                      qcHome.queued > 0 ? `${qcHome.queued} pending` : "",
+                      qcHome.paused > 0 ? `${qcHome.paused} paused` : "",
+                      qcHome.done > 0 ? `${qcHome.done} done` : "",
+                      qcHome.speedBps > 0 ? humanSpeed(qcHome.speedBps) : "",
+                    ].filter(Boolean).join(" · "))
+              : "";
+            const dup = findAlreadyDownloaded();
+            const statusMsg = hasLiveQ
+              ? liveLine
+              : (dup && !state.playlistOpen ? `Saved in ${dup.folder_label || getDefaultFolderLabel()} · Change format/quality to download again` : state.statusText);
+            return el("div", { class: "home-dl-foot" }, [
+              showBar ? el("div", { class: "home-prog-row" }, [
+                el("div", { id: "progWrap", class: "prog", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pctHome), "aria-label": "Download progress" },
+                  el("div", { id: "bar", style: `width:${pctHome}%` })
+                ),
+                hasLiveQ ? el("button", {
+                  class: "ic home-q-btn",
+                  title: hasRun ? "Pause" : "Resume",
+                  "aria-label": hasRun ? "Pause" : "Resume",
+                  onclick: pauseOrResumeAll,
+                }, svgEl(hasRun ? "i-pause" : "i-play", "i s")) : null,
+                hasLiveQ ? el("button", {
+                  class: "ic home-q-btn dng",
+                  title: "Cancel",
+                  "aria-label": "Cancel",
+                  onclick: () => {
+                    if (onlyOne) {
+                      cancelJob(liveJobs[0].id);
+                    } else {
+                      openSheet(`Cancel ${qcHome.active} downloads?`, [
+                        el("p", { style: "margin:0;color:var(--tx2);font-size:13px", text: "All running and pending downloads will be stopped and cleared." }),
+                      ], [
+                        el("button", {
+                          class: "danger",
+                          onclick: async () => {
+                            closeOverlays();
+                            await cancelAllJobs();
+                            state.jobs = [];
+                            state.progressPct = 0;
+                            state.statusText = "Ready";
+                            state.statusKind = "";
+                            showToast("Downloads cancelled", "", 2000);
+                            render();
+                          },
+                        }, "Cancel all"),
+                      ]);
+                    }
+                  },
+                }, svgEl("i-cx", "i s")) : null,
+              ]) : null,
+              el("div", { class: "st-row" }, [
+                el("p", {
+                  id: "st",
+                  class: `${hasLiveQ ? "home-st-link" : state.statusKind}`,
+                  "aria-live": "polite",
+                  title: hasLiveQ ? "Click to open Downloading tab" : "",
+                  onclick: hasLiveQ ? () => { state.view = "queue"; render(); } : undefined,
+                  text: statusMsg,
+                }),
+                !hasLiveQ && state.statusKind === "ok" && state.lastSavedFolderId ? el("button", {
+                  class: "sm",
+                  title: "Show saved file in folder",
+                  onclick: () => helperCmd("show_file", { folder_id: state.lastSavedFolderId, file: state.lastSavedFile || "" }),
+                }, [svgEl("i-folder", "i s"), "Show file"]) : null,
+              ]),
+            ]);
+          })(),
           state.showUpdateFix ? el("div", { id: "errbox" }, [
             el("span", { text: "yt-dlp may be out of date. Updating often fixes this." }),
             el("button", {
@@ -6944,6 +7074,26 @@
             disabled: onlyCv,
             onclick: pauseOrResumeAll,
           }, hasRunningOrQueued || onlyCv ? "Pause all" : "Resume all") : null,
+          c.active > 0 ? el("button", {
+            class: "danger",
+            onclick: () => {
+              openSheet(`Cancel ${c.active} downloads?`, [
+                el("p", { style: "margin:0;color:var(--tx2);font-size:13px", text: "All running, paused, and pending downloads will be stopped and cleared from this tab." }),
+              ], [
+                el("button", {
+                  class: "danger",
+                  onclick: async () => {
+                    closeOverlays();
+                    await cancelAllJobs();
+                    state.jobs = [];
+                    state.progressPct = 0;
+                    showToast("All downloads cancelled", "", 2000);
+                    render();
+                  },
+                }, "Cancel all"),
+              ]);
+            },
+          }, "Cancel all") : null,
         ]),
       ]),
       failBar,

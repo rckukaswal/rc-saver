@@ -725,6 +725,61 @@
 #panel.rc-desktop .rc-home-side #st {
   margin: 0;
 }
+.already-dl {
+  flex: 1;
+  width: 100%;
+  background: rgba(22, 163, 74, 0.14) !important;
+  color: #15803d !important;
+  border: 1px solid rgba(22, 163, 74, 0.35) !important;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.already-dl:hover {
+  background: rgba(22, 163, 74, 0.22) !important;
+}
+.home-dl-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.home-prog-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.home-prog-row .prog {
+  flex: 1;
+  margin: 0;
+}
+.home-q-btn {
+  width: 26px !important;
+  height: 26px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border-radius: 7px !important;
+  border: 1px solid var(--bd);
+  background: var(--surf);
+  flex-shrink: 0;
+}
+.home-q-btn:hover { background: var(--neu); }
+.home-q-btn.dng:hover { background: var(--bad); color: var(--badtx); border-color: transparent; }
+.home-st-link {
+  cursor: pointer;
+  color: var(--blue) !important;
+  font-weight: 500;
+}
+.home-st-link:hover { text-decoration: underline; }
+.dl-tb-r button.danger {
+  color: var(--dng);
+  border-color: rgba(220, 38, 38, 0.28);
+}
+.dl-tb-r button.danger:hover:not(:disabled) {
+  background: var(--bad);
+  color: var(--badtx);
+}
 #panel.rc-desktop .rc-home-side .grid3 {
   display: grid;
   grid-template-columns: 1fr 1fr;
