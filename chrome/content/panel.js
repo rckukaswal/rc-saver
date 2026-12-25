@@ -3524,24 +3524,62 @@
   }
 
   let dupExpandTimer = null;
-  function collapseDupActions(shouldRender = false) {
+  function swapDupRowInPlace(dup) {
+    const row = shadow.querySelector(".dl-row");
+    if (!row) return;
+    row.textContent = "";
+    row.appendChild(buildDupActionNode(dup));
+  }
+  function collapseDupActions(inPlaceDup = null) {
     if (dupExpandTimer) { clearTimeout(dupExpandTimer); dupExpandTimer = null; }
     if (state.dupExpanded) {
       state.dupExpanded = false;
-      if (shouldRender) render();
+      if (inPlaceDup) swapDupRowInPlace(inPlaceDup);
     }
   }
-  function expandDupActions() {
+  function expandDupActions(dup) {
     if (dupExpandTimer) clearTimeout(dupExpandTimer);
     state.dupExpanded = true;
-    render();
+    swapDupRowInPlace(dup);
     dupExpandTimer = setTimeout(() => {
       dupExpandTimer = null;
       if (state.dupExpanded) {
         state.dupExpanded = false;
-        render();
+        const curDup = findAlreadyDownloaded();
+        if (curDup) swapDupRowInPlace(curDup);
       }
     }, 6000);
+  }
+  function buildDupActionNode(dup) {
+    if (state.dupExpanded) {
+      return el("div", { class: "dup-split-row" }, [
+        el("button", {
+          class: "dup-btn play",
+          title: "Play saved file",
+          onclick: async () => {
+            collapseDupActions(dup);
+            if (dup.folder_id && dup.file) {
+              const r = await helperCmd("open_file", { folder_id: dup.folder_id, file: dup.file });
+              if (!r.ok) showToast("File not found in folder", "err");
+            }
+          },
+        }, [svgEl("i-play", "i s"), "Play"]),
+        el("button", {
+          class: "dup-btn",
+          title: "Replace saved file by downloading again",
+          onclick: () => {
+            collapseDupActions(null);
+            startDownload({ forceOverwrite: true });
+          },
+        }, [svgEl("i-ref", "i s"), "Download again"]),
+      ]);
+    }
+    return el("button", {
+      id: "dl",
+      class: "already-dl",
+      title: "Already saved — click to play or download again",
+      onclick: () => expandDupActions(dup),
+    }, [svgEl("i-chk", "i s"), "Already downloaded"]);
   }
 
   function findAlreadyDownloaded() {
@@ -3783,36 +3821,7 @@
               const isCurActive = Boolean(state.url && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && sameMediaUrl(j.url, state.url)));
               const isOtherActive = Boolean(state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && !sameMediaUrl(j.url, state.url)));
               if (dup && !isCurActive && !state.playlistOpen) {
-                if (state.dupExpanded) {
-                  return el("div", { class: "dup-split-row" }, [
-                    el("button", {
-                      class: "dup-btn play",
-                      title: "Play saved file",
-                      onclick: async () => {
-                        collapseDupActions(false);
-                        if (dup.folder_id && dup.file) {
-                          const r = await helperCmd("open_file", { folder_id: dup.folder_id, file: dup.file });
-                          if (!r.ok) showToast("File not found in folder", "err");
-                        }
-                        render();
-                      },
-                    }, [svgEl("i-play", "i s"), "Play"]),
-                    el("button", {
-                      class: "dup-btn",
-                      title: "Replace saved file by downloading again",
-                      onclick: () => {
-                        collapseDupActions(false);
-                        startDownload({ forceOverwrite: true });
-                      },
-                    }, [svgEl("i-ref", "i s"), "Download again"]),
-                  ]);
-                }
-                return el("button", {
-                  id: "dl",
-                  class: "already-dl",
-                  title: "Already saved — click to play or download again",
-                  onclick: expandDupActions,
-                }, [svgEl("i-chk", "i s"), "Already downloaded"]);
+                return buildDupActionNode(dup);
               }
               return el("button", {
                 id: "dl",
@@ -3915,19 +3924,21 @@
                   text: statusMsg,
                 }),
                 !hasLiveQ && dup && !state.playlistOpen ? el("button", {
-                  class: "sm",
+                  class: "ic home-q-btn",
                   title: "Show saved file in folder",
+                  "aria-label": "Show saved file in folder",
                   onclick: () => helperCmd("show_file", { folder_id: dup.folder_id, file: dup.file || "" }),
-                }, [svgEl("i-folder", "i s"), "Show file"]) : (!hasLiveQ && otherDup && !state.playlistOpen ? el("button", {
+                }, svgEl("i-folder", "i s")) : (!hasLiveQ && otherDup && !state.playlistOpen ? el("button", {
                   class: "ic home-q-btn",
                   title: "Show saved file in folder",
                   "aria-label": "Show saved file in folder",
                   onclick: () => helperCmd("show_file", { folder_id: otherDup.folder_id, file: otherDup.file || "" }),
                 }, svgEl("i-folder", "i s")) : (!hasLiveQ && !dup && state.statusKind === "ok" && state.lastSavedFolderId ? el("button", {
-                  class: "sm",
+                  class: "ic home-q-btn",
                   title: "Show saved file in folder",
+                  "aria-label": "Show saved file in folder",
                   onclick: () => helperCmd("show_file", { folder_id: state.lastSavedFolderId, file: state.lastSavedFile || "" }),
-                }, [svgEl("i-folder", "i s"), "Show file"]) : null)),
+                }, svgEl("i-folder", "i s")) : null)),
               ]),
             ]);
           })(),
