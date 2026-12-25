@@ -3509,13 +3509,22 @@
     sel.value = state.quality;
   }
 
+  function sameMediaUrl(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const ya = extractYouTubeId(a);
+    const yb = extractYouTubeId(b);
+    if (ya && yb) return ya === yb;
+    return String(a).replace(/#.*$/, "").replace(/\/+$/, "") === String(b).replace(/#.*$/, "").replace(/\/+$/, "");
+  }
+
   function findAlreadyDownloaded() {
     if (state.playlistOpen || state.localFile || state.mediaType === "wa" || !state.url) return null;
     const fmt = String(state.format || "").toUpperCase();
     const q = String(state.quality || "best").toLowerCase();
     return state.history.find((h) => {
       if (!h || h.status !== "done" || state.missingIds.has(h.id)) return false;
-      if (h.url !== state.url) return false;
+      if (!sameMediaUrl(h.url, state.url)) return false;
       if (String(h.format || "").toUpperCase() !== fmt) return false;
       const hq = String(h.quality || "best").toLowerCase();
       return hq === q;
@@ -3526,7 +3535,7 @@
     if (state.playlistOpen || state.localFile || state.mediaType === "wa" || !state.url) return null;
     return state.history.find((h) => {
       if (!h || h.status !== "done" || state.missingIds.has(h.id)) return false;
-      return h.url === state.url;
+      return sameMediaUrl(h.url, state.url);
     }) || null;
   }
 
@@ -3741,20 +3750,33 @@
           el("div", { class: "dl-row" }, [
             (() => {
               const dup = findAlreadyDownloaded();
-              const isCurActive = Boolean(state.url && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && j.url === state.url));
-              const isOtherActive = Boolean(state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && j.url !== state.url));
+              const isCurActive = Boolean(state.url && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && sameMediaUrl(j.url, state.url)));
+              const isOtherActive = Boolean(state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && !sameMediaUrl(j.url, state.url)));
               if (dup && !isCurActive && !state.playlistOpen) {
-                return el("button", {
-                  id: "dl",
-                  class: "already-dl",
-                  title: "Already downloaded — click to open file",
-                  onclick: async () => {
-                    if (dup.folder_id && dup.file) {
-                      const r = await helperCmd("open_file", { folder_id: dup.folder_id, file: dup.file });
-                      if (!r.ok) helperCmd("show_file", { folder_id: dup.folder_id, file: dup.file });
-                    }
-                  },
-                }, [svgEl("i-check", "i s"), "Already downloaded"]);
+                return el("div", { class: "dup-acts-row" }, [
+                  el("button", {
+                    class: "dup-btn play",
+                    title: "Play saved file",
+                    onclick: async () => {
+                      if (dup.folder_id && dup.file) {
+                        const r = await helperCmd("open_file", { folder_id: dup.folder_id, file: dup.file });
+                        if (!r.ok) showToast("File not found in folder", "err");
+                      }
+                    },
+                  }, [svgEl("i-play", "i s"), "Play"]),
+                  el("button", {
+                    class: "dup-btn",
+                    title: "Show in folder",
+                    onclick: () => {
+                      if (dup.folder_id) helperCmd("show_file", { folder_id: dup.folder_id, file: dup.file || "" });
+                    },
+                  }, [svgEl("i-folder", "i s"), "Folder"]),
+                  el("button", {
+                    class: "dup-btn",
+                    title: "Download again",
+                    onclick: startDownload,
+                  }, [svgEl("i-ref", "i s"), "Again"]),
+                ]);
               }
               return el("button", {
                 id: "dl",
@@ -3776,7 +3798,7 @@
               : Math.max(0, Math.min(100, Math.round(state.progressPct || 0)));
             const dup = findAlreadyDownloaded();
             const otherDup = !dup ? findOtherQualityDownloaded() : null;
-            const showBar = hasLiveQ || (!dup && pctHome > 0 && state.statusKind !== "err");
+            const showBar = hasLiveQ || (!dup && !otherDup && pctHome > 0 && state.statusKind !== "err");
             const liveLine = hasLiveQ
               ? (onlyOne
                   ? (() => {
@@ -3794,13 +3816,16 @@
                       qcHome.speedBps > 0 ? humanSpeed(qcHome.speedBps) : "",
                     ].filter(Boolean).join(" · "))
               : "";
+            const dupLbl = dup
+              ? [dup.resolution || dup.quality || "", String(dup.format || "").toUpperCase(), dup.folder_label || getDefaultFolderLabel()].filter(Boolean).join(" · ")
+              : "";
             const otherLbl = otherDup
               ? [otherDup.resolution || otherDup.quality || "", String(otherDup.format || "").toUpperCase()].filter(Boolean).join(" · ")
               : "";
             const statusMsg = hasLiveQ
               ? liveLine
               : (dup && !state.playlistOpen
-                  ? `Saved in ${dup.folder_label || getDefaultFolderLabel()} · Change format/quality to re-download`
+                  ? `✓ Saved in ${dupLbl}`
                   : (otherDup && !state.playlistOpen && state.statusKind !== "err"
                       ? `Already saved in ${otherLbl}`
                       : state.statusText));
@@ -3847,17 +3872,22 @@
               el("div", { class: "st-row" }, [
                 el("p", {
                   id: "st",
-                  class: `${hasLiveQ ? "home-st-link" : state.statusKind}`,
+                  class: `${hasLiveQ ? "home-st-link" : (dup && !state.playlistOpen ? "ok" : state.statusKind)}`,
                   "aria-live": "polite",
                   title: hasLiveQ ? "Click to open Downloading tab" : "",
                   onclick: hasLiveQ ? () => { state.view = "queue"; render(); } : undefined,
                   text: statusMsg,
                 }),
-                !hasLiveQ && !dup && state.statusKind === "ok" && state.lastSavedFolderId ? el("button", {
+                !hasLiveQ && otherDup && !state.playlistOpen ? el("button", {
+                  class: "ic home-q-btn",
+                  title: "Show saved file in folder",
+                  "aria-label": "Show saved file in folder",
+                  onclick: () => helperCmd("show_file", { folder_id: otherDup.folder_id, file: otherDup.file || "" }),
+                }, svgEl("i-folder", "i s")) : (!hasLiveQ && !dup && state.statusKind === "ok" && state.lastSavedFolderId ? el("button", {
                   class: "sm",
                   title: "Show saved file in folder",
                   onclick: () => helperCmd("show_file", { folder_id: state.lastSavedFolderId, file: state.lastSavedFile || "" }),
-                }, [svgEl("i-folder", "i s"), "Show file"]) : null,
+                }, [svgEl("i-folder", "i s"), "Show file"]) : null),
               ]),
             ]);
           })(),
