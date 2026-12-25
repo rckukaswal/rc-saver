@@ -3522,6 +3522,14 @@
     }) || null;
   }
 
+  function findOtherQualityDownloaded() {
+    if (state.playlistOpen || state.localFile || state.mediaType === "wa" || !state.url) return null;
+    return state.history.find((h) => {
+      if (!h || h.status !== "done" || state.missingIds.has(h.id)) return false;
+      return h.url === state.url;
+    }) || null;
+  }
+
   function renderMain() {
     const showEmpty = state.mediaType === "empty" || state.mediaType === "bad";
     const kind = kindOfFormat(state.format);
@@ -3667,7 +3675,10 @@
     if (!dynamicQ.some((o) => o.value === state.quality)) state.quality = "best";
     const qSelect = el("select", {
       id: "rc-q",
-      onchange: (e) => { state.quality = e.target.value; },
+      onchange: (e) => {
+        state.quality = e.target.value;
+        render();
+      },
     }, dynamicQ.map((o) => el("option", { value: o.value, selected: state.quality === o.value, text: o.label })));
 
     const dSelect = el("select", {
@@ -3763,7 +3774,9 @@
             const pctHome = hasLiveQ
               ? (onlyOne ? Math.round(liveJobs[0].percent || 0) : qcHome.overallPct)
               : Math.max(0, Math.min(100, Math.round(state.progressPct || 0)));
-            const showBar = hasLiveQ || (pctHome > 0 && state.statusKind !== "err");
+            const dup = findAlreadyDownloaded();
+            const otherDup = !dup ? findOtherQualityDownloaded() : null;
+            const showBar = hasLiveQ || (!dup && pctHome > 0 && state.statusKind !== "err");
             const liveLine = hasLiveQ
               ? (onlyOne
                   ? (() => {
@@ -3781,10 +3794,16 @@
                       qcHome.speedBps > 0 ? humanSpeed(qcHome.speedBps) : "",
                     ].filter(Boolean).join(" · "))
               : "";
-            const dup = findAlreadyDownloaded();
+            const otherLbl = otherDup
+              ? [otherDup.resolution || otherDup.quality || "", String(otherDup.format || "").toUpperCase()].filter(Boolean).join(" · ")
+              : "";
             const statusMsg = hasLiveQ
               ? liveLine
-              : (dup && !state.playlistOpen ? `Saved in ${dup.folder_label || getDefaultFolderLabel()} · Change format/quality to download again` : state.statusText);
+              : (dup && !state.playlistOpen
+                  ? `Saved in ${dup.folder_label || getDefaultFolderLabel()} · Change format/quality to re-download`
+                  : (otherDup && !state.playlistOpen && state.statusKind !== "err"
+                      ? `Already saved in ${otherLbl}`
+                      : state.statusText));
             return el("div", { class: "home-dl-foot" }, [
               showBar ? el("div", { class: "home-prog-row" }, [
                 el("div", { id: "progWrap", class: "prog", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pctHome), "aria-label": "Download progress" },
@@ -3834,7 +3853,7 @@
                   onclick: hasLiveQ ? () => { state.view = "queue"; render(); } : undefined,
                   text: statusMsg,
                 }),
-                !hasLiveQ && state.statusKind === "ok" && state.lastSavedFolderId ? el("button", {
+                !hasLiveQ && !dup && state.statusKind === "ok" && state.lastSavedFolderId ? el("button", {
                   class: "sm",
                   title: "Show saved file in folder",
                   onclick: () => helperCmd("show_file", { folder_id: state.lastSavedFolderId, file: state.lastSavedFile || "" }),
