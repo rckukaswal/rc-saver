@@ -1433,7 +1433,8 @@
     }
   }
 
-  async function startDownload() {
+  async function startDownload(opts = {}) {
+    const forceOverwrite = Boolean(opts && opts.forceOverwrite);
     const isQueueAdd = state.downloading && !state.playlistOpen && state.mediaType !== "wa"
       && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && j.url !== state.url);
     if (state.downloading && !isQueueAdd) return;
@@ -1498,6 +1499,7 @@
       url: state.localFile ? undefined : state.url,
       file_id: state.localFile ? state.localFile.file_id : undefined,
       title: dlTitle,
+      forceOverwrite,
     });
     if (isQueueAdd) showToast(`Added to queue (${queueCounts().active} active)`, "ok", 2200);
   }
@@ -1794,7 +1796,7 @@
     updateQueueSummaryDOM();
   }
 
-  function createJobObject({ url, file_id, title, trim, format, quality, folder_id, duration = 0, kind = "download", convertArgs = null }) {
+  function createJobObject({ url, file_id, title, trim, format, quality, folder_id, duration = 0, kind = "download", convertArgs = null, forceOverwrite = false }) {
     return {
       id: `job_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
       kind, // download | convert
@@ -1814,6 +1816,7 @@
       source: (kind === "download" && /music\.youtube\.com/i.test(url || "")) ? "YouTube Music" : (kind === "download" ? String(state.platform || "") : ""),
       trim: trim || null,
       useCookies: kind === "download" && !file_id && state.useCookies,
+      forceOverwrite: Boolean(forceOverwrite),
       status: "queued", // queued | running | paused | done | failed | cancelled
       phase: kind === "convert" ? "convert" : "download",
       stage: "queued",
@@ -1895,6 +1898,7 @@
       if (job.file_id) args.file_id = job.file_id;
       else args.url = job.url;
       if (job.trim) args.trim = job.trim;
+      if (job.forceOverwrite) args.force_overwrite = true;
       res = await helperCmd("download", args, {
         requestId: job.id,
         withCookies: job.useCookies,
@@ -2074,12 +2078,12 @@
     render();
   }
 
-  async function runSingleDownload({ url, file_id, title, format, quality, folder_id }) {
+  async function runSingleDownload({ url, file_id, title, format, quality, folder_id, forceOverwrite = false }) {
     resetBatchIfIdle();
     const trim = (state.trimOpen && state.trimEnd > state.trimStart)
       ? { start: Number(state.trimStart.toFixed(2)), end: Number(state.trimEnd.toFixed(2)), accurate: Boolean(state.trimAccurate) }
       : null;
-    const job = createJobObject({ url, file_id, title, trim, format, quality, folder_id, duration: state.duration || 0 });
+    const job = createJobObject({ url, file_id, title, trim, format, quality, folder_id, duration: state.duration || 0, forceOverwrite });
     state.jobs.unshift(job);
     state.activeJobId = job.id;
     state.showUpdateFix = false;
@@ -3753,30 +3757,41 @@
               const isCurActive = Boolean(state.url && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && sameMediaUrl(j.url, state.url)));
               const isOtherActive = Boolean(state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && !sameMediaUrl(j.url, state.url)));
               if (dup && !isCurActive && !state.playlistOpen) {
-                return el("div", { class: "dup-acts-row" }, [
-                  el("button", {
-                    class: "dup-btn play",
-                    title: "Play saved file",
-                    onclick: async () => {
-                      if (dup.folder_id && dup.file) {
-                        const r = await helperCmd("open_file", { folder_id: dup.folder_id, file: dup.file });
-                        if (!r.ok) showToast("File not found in folder", "err");
-                      }
-                    },
-                  }, [svgEl("i-play", "i s"), "Play"]),
-                  el("button", {
-                    class: "dup-btn",
-                    title: "Show in folder",
-                    onclick: () => {
-                      if (dup.folder_id) helperCmd("show_file", { folder_id: dup.folder_id, file: dup.file || "" });
-                    },
-                  }, [svgEl("i-folder", "i s"), "Folder"]),
-                  el("button", {
-                    class: "dup-btn",
-                    title: "Download again",
-                    onclick: startDownload,
-                  }, [svgEl("i-ref", "i s"), "Again"]),
-                ]);
+                const dupMeta = [dup.resolution || dup.quality || "", String(dup.format || "").toUpperCase(), dup.folder_label || getDefaultFolderLabel()].filter(Boolean).join(" · ");
+                return el("button", {
+                  id: "dl",
+                  class: "already-dl",
+                  title: "Already saved — click to play or download again",
+                  onclick: () => {
+                    openSheet("Already downloaded", [
+                      el("p", {
+                        style: "margin:0 0 4px;font-weight:600;color:var(--tx);font-size:13px;word-break:break-word",
+                        text: dup.file || dup.title || "Saved file",
+                      }),
+                      el("p", {
+                        style: "margin:0;color:var(--tx2);font-size:12px",
+                        text: dupMeta || "Already saved in folder",
+                      }),
+                    ], [
+                      el("button", {
+                        class: "pri",
+                        onclick: async () => {
+                          closeOverlays();
+                          if (dup.folder_id && dup.file) {
+                            const r = await helperCmd("open_file", { folder_id: dup.folder_id, file: dup.file });
+                            if (!r.ok) showToast("File not found in folder", "err");
+                          }
+                        },
+                      }, [svgEl("i-play", "i s"), "Play"]),
+                      el("button", {
+                        onclick: () => {
+                          closeOverlays();
+                          startDownload({ forceOverwrite: true });
+                        },
+                      }, [svgEl("i-ref", "i s"), "Download again"]),
+                    ]);
+                  },
+                }, [svgEl("i-chk", "i s"), "Already downloaded"]);
               }
               return el("button", {
                 id: "dl",
@@ -3817,7 +3832,7 @@
                     ].filter(Boolean).join(" · "))
               : "";
             const dupLbl = dup
-              ? [dup.resolution || dup.quality || "", String(dup.format || "").toUpperCase(), dup.folder_label || getDefaultFolderLabel()].filter(Boolean).join(" · ")
+              ? (dup.file || [dup.resolution || dup.quality || "", String(dup.format || "").toUpperCase(), dup.folder_label || getDefaultFolderLabel()].filter(Boolean).join(" · "))
               : "";
             const otherLbl = otherDup
               ? [otherDup.resolution || otherDup.quality || "", String(otherDup.format || "").toUpperCase()].filter(Boolean).join(" · ")
@@ -3825,7 +3840,7 @@
             const statusMsg = hasLiveQ
               ? liveLine
               : (dup && !state.playlistOpen
-                  ? `✓ Saved in ${dupLbl}`
+                  ? (dup.file ? dup.file : `✓ Saved in ${dupLbl}`)
                   : (otherDup && !state.playlistOpen && state.statusKind !== "err"
                       ? `Already saved in ${otherLbl}`
                       : state.statusText));
@@ -3878,7 +3893,11 @@
                   onclick: hasLiveQ ? () => { state.view = "queue"; render(); } : undefined,
                   text: statusMsg,
                 }),
-                !hasLiveQ && otherDup && !state.playlistOpen ? el("button", {
+                !hasLiveQ && dup && !state.playlistOpen ? el("button", {
+                  class: "sm",
+                  title: "Show saved file in folder",
+                  onclick: () => helperCmd("show_file", { folder_id: dup.folder_id, file: dup.file || "" }),
+                }, [svgEl("i-folder", "i s"), "Show file"]) : (!hasLiveQ && otherDup && !state.playlistOpen ? el("button", {
                   class: "ic home-q-btn",
                   title: "Show saved file in folder",
                   "aria-label": "Show saved file in folder",
@@ -3887,7 +3906,7 @@
                   class: "sm",
                   title: "Show saved file in folder",
                   onclick: () => helperCmd("show_file", { folder_id: state.lastSavedFolderId, file: state.lastSavedFile || "" }),
-                }, [svgEl("i-folder", "i s"), "Show file"]) : null),
+                }, [svgEl("i-folder", "i s"), "Show file"]) : null)),
               ]),
             ]);
           })(),

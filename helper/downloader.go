@@ -73,8 +73,9 @@ type DownloadArgs struct {
 	Duration      float64       `json:"duration,omitempty"`
 	PlaylistItems string        `json:"playlist_items,omitempty"`
 	IsPlaylist    bool          `json:"is_playlist,omitempty"`
-	Fragments     int           `json:"fragments,omitempty"`
-	Cookies       []CookieEntry `json:"cookies,omitempty"`
+	Fragments      int           `json:"fragments,omitempty"`
+	ForceOverwrite bool          `json:"force_overwrite,omitempty"`
+	Cookies        []CookieEntry `json:"cookies,omitempty"`
 }
 
 type JobSnapshot struct {
@@ -785,6 +786,9 @@ func buildYTDLPArgs(ytArgs DownloadArgs, kind, ext, folderPath, ffDir, denoPath,
 		"--postprocessor-args", "ffmpeg:-stats -loglevel warning",
 		"--print", "after_move:RCSAVER_FILE|%(filepath)s",
 		"--output", filepath.Join(folderPath, "%(title).180B"+qTag+".%(ext)s"),
+	}
+	if ytArgs.ForceOverwrite {
+		cmdArgs = append(cmdArgs, "--force-overwrites", "--no-continue")
 	}
 	if ffDir != "" {
 		cmdArgs = append(cmdArgs, "--ffmpeg-location", ffDir)
