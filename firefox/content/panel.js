@@ -325,6 +325,7 @@
     thumbnail: false,
     useCookies: false,
     playlistOpen: false,
+    dupExpanded: false,
     playlistView: "list",
     playlistSelected: [],
     activeJobId: null,
@@ -3522,6 +3523,27 @@
     return String(a).replace(/#.*$/, "").replace(/\/+$/, "") === String(b).replace(/#.*$/, "").replace(/\/+$/, "");
   }
 
+  let dupExpandTimer = null;
+  function collapseDupActions(shouldRender = false) {
+    if (dupExpandTimer) { clearTimeout(dupExpandTimer); dupExpandTimer = null; }
+    if (state.dupExpanded) {
+      state.dupExpanded = false;
+      if (shouldRender) render();
+    }
+  }
+  function expandDupActions() {
+    if (dupExpandTimer) clearTimeout(dupExpandTimer);
+    state.dupExpanded = true;
+    render();
+    dupExpandTimer = setTimeout(() => {
+      dupExpandTimer = null;
+      if (state.dupExpanded) {
+        state.dupExpanded = false;
+        render();
+      }
+    }, 6000);
+  }
+
   function findAlreadyDownloaded() {
     if (state.playlistOpen || state.localFile || state.mediaType === "wa" || !state.url) return null;
     const fmt = String(state.format || "").toUpperCase();
@@ -3761,40 +3783,35 @@
               const isCurActive = Boolean(state.url && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && sameMediaUrl(j.url, state.url)));
               const isOtherActive = Boolean(state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && !sameMediaUrl(j.url, state.url)));
               if (dup && !isCurActive && !state.playlistOpen) {
-                const dupMeta = [dup.resolution || dup.quality || "", String(dup.format || "").toUpperCase(), dup.folder_label || getDefaultFolderLabel()].filter(Boolean).join(" · ");
+                if (state.dupExpanded) {
+                  return el("div", { class: "dup-split-row" }, [
+                    el("button", {
+                      class: "dup-btn play",
+                      title: "Play saved file",
+                      onclick: async () => {
+                        collapseDupActions(false);
+                        if (dup.folder_id && dup.file) {
+                          const r = await helperCmd("open_file", { folder_id: dup.folder_id, file: dup.file });
+                          if (!r.ok) showToast("File not found in folder", "err");
+                        }
+                        render();
+                      },
+                    }, [svgEl("i-play", "i s"), "Play"]),
+                    el("button", {
+                      class: "dup-btn",
+                      title: "Replace saved file by downloading again",
+                      onclick: () => {
+                        collapseDupActions(false);
+                        startDownload({ forceOverwrite: true });
+                      },
+                    }, [svgEl("i-ref", "i s"), "Download again"]),
+                  ]);
+                }
                 return el("button", {
                   id: "dl",
                   class: "already-dl",
                   title: "Already saved — click to play or download again",
-                  onclick: () => {
-                    openSheet("Already downloaded", [
-                      el("p", {
-                        style: "margin:0 0 4px;font-weight:600;color:var(--tx);font-size:13px;word-break:break-word",
-                        text: dup.file || dup.title || "Saved file",
-                      }),
-                      el("p", {
-                        style: "margin:0;color:var(--tx2);font-size:12px",
-                        text: dupMeta || "Already saved in folder",
-                      }),
-                    ], [
-                      el("button", {
-                        class: "pri",
-                        onclick: async () => {
-                          closeOverlays();
-                          if (dup.folder_id && dup.file) {
-                            const r = await helperCmd("open_file", { folder_id: dup.folder_id, file: dup.file });
-                            if (!r.ok) showToast("File not found in folder", "err");
-                          }
-                        },
-                      }, [svgEl("i-play", "i s"), "Play"]),
-                      el("button", {
-                        onclick: () => {
-                          closeOverlays();
-                          startDownload({ forceOverwrite: true });
-                        },
-                      }, [svgEl("i-ref", "i s"), "Download again"]),
-                    ]);
-                  },
+                  onclick: expandDupActions,
                 }, [svgEl("i-chk", "i s"), "Already downloaded"]);
               }
               return el("button", {

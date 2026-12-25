@@ -740,6 +740,34 @@
 .already-dl:hover {
   background: rgba(22, 163, 74, 0.22) !important;
 }
+.dup-split-row {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 8px;
+  width: 100%;
+}
+.dup-btn {
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--bd);
+  background: var(--surf);
+  color: var(--tx);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.dup-btn:hover { background: var(--neu); }
+.dup-btn.play {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.35);
+}
+.dup-btn.play:hover { background: rgba(22, 163, 74, 0.22); }
 .home-dl-foot {
   display: flex;
   flex-direction: column;
