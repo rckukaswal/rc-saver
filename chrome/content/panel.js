@@ -6556,12 +6556,7 @@
 
     const visMissing = doneItems.filter((x) => state.missingIds.has(x.id));
     if (cleanBar) {
-      cleanBar.hidden = visMissing.length === 0;
-      if (visMissing.length > 0) {
-        cleanBar.innerHTML = "";
-        cleanBar.appendChild(el("span", { text: `${visMissing.length} missing from folder` }));
-        cleanBar.appendChild(el("button", { onclick: () => dropHistoryItems(visMissing.map((x) => x.id)) }, "Clean missing"));
-      }
+      cleanBar.hidden = true;
     }
     if (failBar) {
       failBar.hidden = failJobs.length === 0;
