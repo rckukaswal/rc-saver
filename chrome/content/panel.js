@@ -359,10 +359,12 @@
     downloading: false,
     progressPct: 0,
     statusText: "Ready",
+    statusErrRaw: "",
     statusKind: "", // "" | err | ok
     lastSavedFolderId: null,
     lastSavedFile: "",
     showUpdateFix: false,
+    loginRetryJobId: "",
     clipboardCandidate: "",
     history: [],
     pollTimer: null,
@@ -2016,26 +2018,19 @@
           if (errCode === "CANCELLED") {
             state.progressPct = 0;
             state.statusText = "Download cancelled.";
+            state.statusErrRaw = "";
           } else {
-            state.statusText = `Download failed: ${errMsg}`;
+            state.statusText = shortErrorText(errMsg);
+            state.statusErrRaw = errMsg;
           }
-          state.showUpdateFix = errCode !== "CANCELLED" && !job.file_id && job.kind !== "convert";
         }
-        if (errCode !== "CANCELLED" && !job.useCookies && !state.useCookies && !state.loginPromptOpen && !job.file_id && job.kind !== "convert"
-          && /sign in|login|cookies|restricted|workspace administrator|age[- ]?restricted|http error 403|forbidden/i.test(errMsg)) {
-          state.loginPromptOpen = true;
-          openSheet("Login required", [
-            el("p", { style: "margin:0;color:var(--tx2);font-size:13px;line-height:1.45", text: "This video needs your browser login to download. Turn on 'Use my browser login' and retry?" }),
-          ], [
-            el("button", {
-              class: "pri",
-              onclick: () => {
-                state.loginPromptOpen = false;
-                closeOverlays();
-                retryJob(job.id, true);
-              },
-            }, "Retry with login"),
-          ]);
+        const isLoginErr = errCode !== "CANCELLED" && !job.useCookies && !state.useCookies && !job.file_id && job.kind !== "convert"
+          && /sign in|login|cookies|restricted|workspace administrator|age[- ]?restricted|http error 403|forbidden/i.test(errMsg);
+        if (state.activeJobId === job.id) {
+          state.showUpdateFix = errCode !== "CANCELLED" && !isLoginErr && !job.file_id && job.kind !== "convert";
+        }
+        if (isLoginErr) {
+          state.loginRetryJobId = job.id;
         }
       }
     }
@@ -2088,6 +2083,8 @@
     state.jobs.unshift(job);
     state.activeJobId = job.id;
     state.showUpdateFix = false;
+    state.loginRetryJobId = "";
+    state.statusErrRaw = "";
     state.statusText = "Preparing...";
     state.statusKind = "";
     state.progressPct = 0;
@@ -3582,6 +3579,83 @@
     }, [svgEl("i-chk", "i s"), "Already downloaded"]);
   }
 
+  function refreshHomeActionArea() {
+    collapseDupActions(null);
+    const dlRow = shadow.querySelector(".dl-row");
+    const foot = shadow.querySelector(".home-dl-foot");
+    if (!dlRow || !foot) { render(); return; }
+    const dup = findAlreadyDownloaded();
+    const otherDup = !dup ? findOtherQualityDownloaded() : null;
+    const isCurActive = Boolean(state.url && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && sameMediaUrl(j.url, state.url)));
+    const isOtherActive = Boolean(state.downloading && !state.playlistOpen && state.mediaType !== "wa" && state.jobs.some((j) => (j.status === "running" || j.status === "queued") && !sameMediaUrl(j.url, state.url)));
+    dlRow.textContent = "";
+    if (dup && !isCurActive && !state.playlistOpen) {
+      dlRow.appendChild(buildDupActionNode(dup));
+    } else {
+      const kind = kindOfFormat(state.format);
+      const selCount = state.playlistSelected.filter(Boolean).length;
+      const dlLabel = state.playlistOpen
+        ? `Download ${selCount} ${selCount === 1 ? "video" : "videos"}`
+        : state.mediaType === "wa"
+          ? "Save status"
+          : state.trimOpen && state.trimEnd > state.trimStart
+            ? `Download clip (${fmtPrecise(state.trimEnd - state.trimStart)})`
+            : state.mediaType === "file" && kind === "audio"
+              ? "Extract audio"
+              : "Download";
+      dlRow.appendChild(el("button", {
+        id: "dl",
+        class: "pri",
+        disabled: isCurActive && !state.playlistOpen,
+        "data-default-label": state.mediaType === "file" && kind === "audio" ? "Extract audio" : "Download",
+        onclick: startDownload,
+      }, [svgEl("i-dl", "i s"), isCurActive && !state.playlistOpen ? "Downloading…" : (isOtherActive ? "Add to queue" : dlLabel)]));
+    }
+    const qcHome = queueCounts();
+    const hasLiveQ = qcHome.active > 0;
+    if (!hasLiveQ) {
+      const dupLbl = dup
+        ? (dup.file || [dup.resolution || dup.quality || "", String(dup.format || "").toUpperCase(), dup.folder_label || getDefaultFolderLabel()].filter(Boolean).join(" · "))
+        : "";
+      const otherLbl = otherDup
+        ? [otherDup.resolution || otherDup.quality || "", String(otherDup.format || "").toUpperCase()].filter(Boolean).join(" · ")
+        : "";
+      const statusMsg = dup && !state.playlistOpen
+        ? (dup.file ? dup.file : `✓ Saved in ${dupLbl}`)
+        : (otherDup && !state.playlistOpen && state.statusKind !== "err"
+            ? `Already saved in ${otherLbl}`
+            : state.statusText);
+      const stEl = foot.querySelector("#st");
+      if (stEl) {
+        stEl.className = dup && !state.playlistOpen ? "ok" : state.statusKind;
+        stEl.textContent = statusMsg;
+        stEl.title = state.statusKind === "err" && state.statusErrRaw ? state.statusErrRaw : "";
+      }
+      const stRow = foot.querySelector(".st-row");
+      if (stRow) {
+        const oldBtn = stRow.querySelector("button");
+        if (oldBtn) oldBtn.remove();
+        const target = dup && !state.playlistOpen
+          ? { folder_id: dup.folder_id, file: dup.file || "" }
+          : (otherDup && !state.playlistOpen
+              ? { folder_id: otherDup.folder_id, file: otherDup.file || "" }
+              : (!dup && state.statusKind === "ok" && state.lastSavedFolderId
+                  ? { folder_id: state.lastSavedFolderId, file: state.lastSavedFile || "" }
+                  : null));
+        if (target && target.folder_id) {
+          stRow.appendChild(el("button", {
+            class: "ic home-q-btn",
+            title: "Show saved file in folder",
+            "aria-label": "Show saved file in folder",
+            onclick: () => helperCmd("show_file", target),
+          }, svgEl("i-folder", "i s")));
+        }
+      }
+      const progRow = foot.querySelector(".home-prog-row");
+      if (progRow && (dup || otherDup)) progRow.remove();
+    }
+  }
+
   function findAlreadyDownloaded() {
     if (state.playlistOpen || state.localFile || state.mediaType === "wa" || !state.url) return null;
     const fmt = String(state.format || "").toUpperCase();
@@ -3744,7 +3818,7 @@
         state.format = e.target.value;
         const allowedQ = QUALITY_OPTIONS[kindOfFormat(state.format)];
         if (!allowedQ.some((q) => q.value === state.quality)) state.quality = "best";
-        render();
+        refreshHomeActionArea();
       },
     }, (FORMAT_OPTIONS[kind] || FORMAT_OPTIONS.video).map((o) => el("option", { value: o.value, selected: state.format === o.value, text: o.label })));
 
@@ -3754,7 +3828,7 @@
       id: "rc-q",
       onchange: (e) => {
         state.quality = e.target.value;
-        render();
+        refreshHomeActionArea();
       },
     }, dynamicQ.map((o) => el("option", { value: o.value, selected: state.quality === o.value, text: o.label })));
 
@@ -3919,7 +3993,7 @@
                   id: "st",
                   class: `${hasLiveQ ? "home-st-link" : (dup && !state.playlistOpen ? "ok" : state.statusKind)}`,
                   "aria-live": "polite",
-                  title: hasLiveQ ? "Click to open Downloading tab" : "",
+                  title: hasLiveQ ? "Click to open Downloading tab" : (state.statusKind === "err" && state.statusErrRaw ? state.statusErrRaw : ""),
                   onclick: hasLiveQ ? () => { state.view = "queue"; render(); } : undefined,
                   text: statusMsg,
                 }),
@@ -3942,7 +4016,32 @@
               ]),
             ]);
           })(),
-          state.showUpdateFix ? el("div", { id: "errbox" }, [
+          state.loginRetryJobId && queueCounts().active === 0 ? el("div", { class: "rc-login-card" }, [
+            el("p", { class: "rc-login-msg", text: "This video needs your browser login to download." }),
+            el("div", { class: "rc-login-acts" }, [
+              el("button", {
+                class: "sm",
+                onclick: () => {
+                  state.loginRetryJobId = "";
+                  state.statusText = "Ready";
+                  state.statusKind = "";
+                  state.statusErrRaw = "";
+                  render();
+                },
+              }, "Dismiss"),
+              el("button", {
+                class: "sm pri",
+                onclick: () => {
+                  const jid = state.loginRetryJobId;
+                  state.loginRetryJobId = "";
+                  state.showUpdateFix = false;
+                  state.statusErrRaw = "";
+                  retryJob(jid, true);
+                },
+              }, "Retry with login"),
+            ]),
+          ]) : null,
+          state.showUpdateFix && !state.loginRetryJobId && queueCounts().active === 0 ? el("div", { id: "errbox" }, [
             el("span", { text: "yt-dlp may be out of date. Updating often fixes this." }),
             el("button", {
               class: "sm pri",
