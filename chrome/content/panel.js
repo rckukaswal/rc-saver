@@ -3525,13 +3525,17 @@
   function findAlreadyDownloaded() {
     if (state.playlistOpen || state.localFile || state.mediaType === "wa" || !state.url) return null;
     const fmt = String(state.format || "").toUpperCase();
-    const q = String(state.quality || "best").toLowerCase();
+    const normQ = (v) => String(v || "best").toLowerCase().trim().replace(/^auto\b.*$/i, "best").replace(/^fhd\s*\(?(\d+p)\)?/i, "$1").replace(/^hd\s*\(?(\d+p)\)?/i, "$1").replace(/^2k\s*\(?(\d+p)\)?/i, "$1").replace(/^4k\s*\(?(\d+p)\)?/i, "$1");
+    const q = normQ(state.quality);
     return state.history.find((h) => {
       if (!h || h.status !== "done" || state.missingIds.has(h.id)) return false;
       if (!sameMediaUrl(h.url, state.url)) return false;
       if (String(h.format || "").toUpperCase() !== fmt) return false;
-      const hq = String(h.quality || "best").toLowerCase();
-      return hq === q;
+      const hq = normQ(h.quality);
+      const hRes = h.resolution ? normQ(h.resolution) : "";
+      if (hq === q) return true;
+      if (hRes && hRes === q) return true;
+      return false;
     }) || null;
   }
 
